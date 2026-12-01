@@ -510,7 +510,8 @@ function startDrill(kind,tag){const list=kind==='reading'?allReading():allListen
 
 /* ---------- objective exam (reading / listening) ---------- */
 let EX=null,TICK=null;
-function openExam(title){$('#exam').hidden=false;document.body.style.overflow='hidden';$('#exTitle').textContent=title;$('#exNav').hidden=true;$('#exSubmit').hidden=false;$('#exSubmit').textContent='Selesai';$('#exClock').hidden=false}
+function openExam(title){$('#exam').hidden=false;document.body.style.overflow='hidden';$('#exTitle').textContent=title;$('#exNav').hidden=true;$('#exSubmit').hidden=false;$('#exSubmit').textContent='Selesai';const c=$('#exClock');c.hidden=false;c.textContent='Belum mulai';c.classList.remove('low')}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&TICK)tick()});
 function closeExam(){clearInterval(TICK);TICK=null;Speech.stop();if(Mic.active)Mic.stop();$('#exam').hidden=true;document.body.style.overflow='';EX=null;SP=null;WX=null;route()}
 $('#exClose').onclick=async()=>{const live=(EX&&!EX.done)||(WX&&!WX.done)||(SP&&!SP.done);if(live&&!(await ask('Keluar dari tes? Progres Reading/Listening/Writing disimpan dan dapat dilanjutkan.','Keluar')))return;closeExam()};
 const saveProg=()=>{if(EX&&!EX.done&&EX.mode==='mock')S.set('inprog',{kind:EX.kind,mode:EX.mode,title:EX.title,units:EX.units,limit:EX.limit,ans:EX.ans,flags:EX.flags,elapsed:EX.elapsed,cur:EX.cur,setId:EX.setId});else if(WX&&!WX.done&&WX.mode==='mock')S.set('inprog',{kind:'writing',mode:WX.mode,title:WX.title,t1:WX.t1,t2:WX.t2,limit:WX.limit,texts:WX.texts,elapsed:WX.elapsed})};
@@ -518,13 +519,15 @@ function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObject
 function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
   if(EX.kind==='listening'){EX.limit=null;EX.phase='ready'}
+  EX.t0=Date.now()-EX.elapsed*1000;
   renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick()}
-function tick(){if(EX&&!EX.done){if(EX.kind==='listening'&&EX.phase!=='check'&&EX.phase!=='audio'&&EX.phase!=='preview'){ $('#exClock').textContent=EX.phase==='ready'?'00:00':fmtT(EX.elapsed);return}
-    EX.elapsed++;let rem;if(EX.kind==='listening'){if(EX.phase==='check'){EX.checkLeft--;rem=EX.checkLeft;$('#exClock').textContent='Periksa '+fmtT(rem);if(rem<=0)submitObjective(true);return}$('#exClock').textContent=fmtT(EX.elapsed);return}
+function tick(){if(EX&&!EX.done){if(EX.kind==='listening'&&EX.phase!=='check'&&EX.phase!=='audio'&&EX.phase!=='preview'){ $('#exClock').textContent=EX.phase==='ready'?'Belum mulai':'Audio '+fmtT(EX.elapsed);return}
+    let rem;if(EX.kind==='listening'){if(EX.phase==='check'){if(!EX.ck0)EX.ck0=Date.now()-(120-EX.checkLeft)*1000;EX.checkLeft=120-Math.floor((Date.now()-EX.ck0)/1000);rem=EX.checkLeft;$('#exClock').textContent='Periksa '+fmtT(rem);if(rem<=0)submitObjective(true);return}EX.elapsed++;$('#exClock').textContent='Audio '+fmtT(EX.elapsed);return}
+    EX.elapsed=Math.max(EX.elapsed,Math.floor((Date.now()-EX.t0)/1000));
     rem=EX.limit-EX.elapsed;const c=$('#exClock');c.textContent=rem>=0?fmtT(rem):'+'+fmtT(-rem);c.classList.toggle('low',rem<=300);
-    if(rem===600)toast('Sisa 10 menit.');if(rem===300)toast('Sisa 5 menit.');
-    if(rem<=0&&EX.mode==='mock'){submitObjective(true);return}if(rem===0)toast('Waktu habis. Anda masih dapat melanjutkan (mode latihan), waktu tambahan dicatat.');
-    if(EX.elapsed%10===0)saveProg()}
+    if(rem<=600&&rem>300&&!EX.w10){EX.w10=1;toast('Sisa 10 menit.')}if(rem<=300&&rem>0&&!EX.w5){EX.w5=1;toast('Sisa 5 menit.')}
+    if(rem<=0&&EX.mode==='mock'){submitObjective(true);return}if(rem<=0&&!EX.w0){EX.w0=1;toast('Waktu habis. Anda masih dapat melanjutkan (mode latihan), waktu tambahan dicatat.')}
+    if(!EX.sv||Date.now()-EX.sv>10000){EX.sv=Date.now();saveProg()}}
   else if(WX&&!WX.done)tickW();else if(SP&&!SP.done)tickS()}
 function figHTML(name){if(name!=='mill')return'';return`<div class="scroll"><svg viewBox="0 0 360 300" style="width:100%;max-width:440px;min-width:300px;display:block;margin:8px 0" role="img" aria-label="Plan of Ferncliffe Mill">
 <rect x="0" y="0" width="360" height="46" fill="color-mix(in srgb,var(--c3) 22%,transparent)"/><text x="12" y="28" font-size="13" fill="var(--c3)">River</text>
@@ -625,7 +628,7 @@ function chartSVG(c){if(c.kind==='table')return`<div class="scroll"><table><thea
       s+=`<text x="${cx}" y="16" text-anchor="middle" font-size="14" font-weight="600" fill="var(--ink)">${esc(p.name)}</text>`;
       p.parts.forEach(([nm,v])=>{const a2=a+v/tot*Math.PI*2;const k=names.indexOf(nm)+1;const lg=a2-a>Math.PI?1:0;s+=`<path d="M${cx},${cy} L${cx+r*Math.cos(a)},${cy+r*Math.sin(a)} A${r},${r} 0 ${lg} 1 ${cx+r*Math.cos(a2)},${cy+r*Math.sin(a2)} Z" fill="var(--c${k})" stroke="var(--paper)" stroke-width="1.5"/>`;const m=(a+a2)/2;s+=`<text x="${cx+r*.68*Math.cos(m)}" y="${cy+r*.68*Math.sin(m)+4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" style="stroke:rgba(0,0,0,.35)">${v}%</text>`;a=a2})});
     return s+'</svg>'+leg(names)}return''}
-function startWriting(cfg){WX=Object.assign({texts:{t1:'',t2:''},elapsed:0},cfg,{done:false});WX.tab=WX.t1?'t1':'t2';EX=null;SP=null;openExam(WX.title);renderW();clearInterval(TICK);TICK=setInterval(tick,1000);tickW(true)}
+function startWriting(cfg){WX=Object.assign({texts:{t1:'',t2:''},elapsed:0},cfg,{done:false});WX.t0=Date.now()-WX.elapsed*1000;WX.tab=WX.t1?'t1':'t2';EX=null;SP=null;openExam(WX.title);renderW();clearInterval(TICK);TICK=setInterval(tick,1000);tickW(true)}
 const wc=s=>(String(s).trim().match(/[A-Za-z0-9’'-]+/g)||[]).length;
 function renderW(){const t=WX[WX.tab];const min=WX.tab==='t1'?150:250;const b=$('#exBody');
   const tabs=WX.t1&&WX.t2?`<div class="parttabs">${['t1','t2'].map(k=>`<button ${WX.tab===k?'class="pri"':''} data-wt="${k}">Task ${k[1]} <span class="muted" style="color:inherit;opacity:.8">· ${wc(WX.texts[k])} kata</span></button>`).join('')}</div>`:'';
@@ -636,9 +639,9 @@ function renderW(){const t=WX[WX.tab];const min=WX.tab==='t1'?150:250;const b=$(
   const ta=$('#wta');const upd=()=>{const n=wc(ta.value);const e=$('#wcount');e.className='wc'+(n<min?' low':'');e.innerHTML=`<b>${n}</b> kata · minimum ${min}`};upd();
   ta.oninput=()=>{WX.texts[WX.tab]=ta.value;upd();clearTimeout(WX.sv);WX.sv=setTimeout(saveProg,800)};
   $$('[data-wt]',b).forEach(x=>x.onclick=()=>{WX.tab=x.dataset.wt;renderW()})}
-function tickW(first){if(!first)WX.elapsed++;const rem=WX.limit-WX.elapsed;const c=$('#exClock');c.textContent=rem>=0?fmtT(rem):'+'+fmtT(-rem);c.classList.toggle('low',rem<=300);
-  if(WX.mode==='mock'&&WX.elapsed===1200&&WX.t2)toast('20 menit berlalu. Saran: pindah ke Task 2.');if(rem===300)toast('Sisa 5 menit.');
-  if(rem<=0&&WX.mode==='mock'&&!WX.done){submitWriting(true)}if(WX.elapsed%15===0)saveProg()}
+function tickW(first){WX.elapsed=Math.max(WX.elapsed,Math.floor((Date.now()-WX.t0)/1000));const rem=WX.limit-WX.elapsed;const c=$('#exClock');c.textContent=rem>=0?fmtT(rem):'+'+fmtT(-rem);c.classList.toggle('low',rem<=300);
+  if(WX.mode==='mock'&&WX.elapsed>=1200&&WX.t2&&!WX.w20){WX.w20=1;toast('20 menit berlalu. Saran: pindah ke Task 2.')}if(rem<=300&&rem>0&&!WX.w5){WX.w5=1;toast('Sisa 5 menit.')}
+  if(rem<=0&&WX.mode==='mock'&&!WX.done){submitWriting(true)}if(!WX.sv||Date.now()-WX.sv>15000){WX.sv=Date.now();saveProg()}}
 const WPROMPT=(task,t,text)=>`You are a senior, strict IELTS Academic Writing examiner. Assess the candidate's Task ${task} response using the public IELTS Writing band descriptors (May 2023 revision). Award a whole-number band (0-9) for each criterion: ${task===1?'TA (Task Achievement)':'TR (Task Response)'}, CC, LR, GRA. Calibrate against official benchmark scripts; do not inflate; when torn between two bands choose the lower. Apply the descriptors' penalties for: under length (${task===1?150:250} words minimum; actual ${wc(text)} words), missing/unclear overview (Task 1), off-topic or partially addressed question parts (Task 2), memorised or copied prompt language, and mechanical cohesive devices.
 Write all explanations in formal Indonesian; quote the candidate's English exactly as evidence.
 TASK PROMPT:\n${t.prompt}\n${task===1?''+(t.chart?'CHART DATA (JSON): '+JSON.stringify(t.chart):'VISUAL: '+(t.title||'')+' (image shown to the candidate; judge accuracy only against details quoted in the response and the prompt)'):''}

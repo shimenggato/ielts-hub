@@ -1,5 +1,5 @@
 // Service worker: cache-first untuk aplikasi agar bisa dibuka offline.
-const CACHE = 'ielts-hub-v3-mx482dlz';
+const CACHE = 'ielts-hub-v3-mx48w0pr';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
