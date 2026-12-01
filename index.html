@@ -518,11 +518,14 @@ const saveProg=()=>{if(EX&&!EX.done&&EX.mode==='mock')S.set('inprog',{kind:EX.ki
 function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObjective(ip)}
 function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
-  if(EX.kind==='listening'){EX.limit=null;EX.phase='ready'}
+  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:estPart(EX.units[EX.cur])+(EX.units[EX.cur].audio?0:15)+60}
   EX.t0=Date.now()-EX.elapsed*1000;
   renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick()}
-function tick(){if(EX&&!EX.done){if(EX.kind==='listening'&&EX.phase!=='check'&&EX.phase!=='audio'&&EX.phase!=='preview'){ $('#exClock').textContent=EX.phase==='ready'?'Belum mulai':'Audio '+fmtT(EX.elapsed);return}
-    let rem;if(EX.kind==='listening'){if(EX.phase==='check'){if(!EX.ck0)EX.ck0=Date.now()-(120-EX.checkLeft)*1000;EX.checkLeft=120-Math.floor((Date.now()-EX.ck0)/1000);rem=EX.checkLeft;$('#exClock').textContent='Periksa '+fmtT(rem);if(rem<=0)submitObjective(true);return}EX.elapsed++;$('#exClock').textContent='Audio '+fmtT(EX.elapsed);return}
+function tick(){if(EX&&!EX.done){let rem;
+    if(EX.kind==='listening'){const c=$('#exClock');if(!EX.ls){c.textContent='Belum mulai · '+fmtT(EX.limit);c.classList.remove('low');return}
+      EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);rem=EX.limit-EX.elapsed;c.textContent=(EX.phase==='check'?'Periksa ':'')+(rem>=0?fmtT(rem):'+'+fmtT(-rem));c.classList.toggle('low',rem<=120);
+      if(rem<=0&&EX.mode==='mock'&&EX.phase==='check'){submitObjective(true);return}
+      if(rem<=0&&EX.mode!=='mock'&&EX.phase==='stopped'&&!EX.w0){EX.w0=1;toast('Waktu habis. Kumpulkan jawaban atau putar ulang audio.')}return}
     EX.elapsed=Math.max(EX.elapsed,Math.floor((Date.now()-EX.t0)/1000));
     rem=EX.limit-EX.elapsed;const c=$('#exClock');c.textContent=rem>=0?fmtT(rem):'+'+fmtT(-rem);c.classList.toggle('low',rem<=300);
     if(rem<=600&&rem>300&&!EX.w10){EX.w10=1;toast('Sisa 10 menit.')}if(rem<=300&&rem>0&&!EX.w5){EX.w5=1;toast('Sisa 5 menit.')}
@@ -592,25 +595,28 @@ function transcriptHTML(u){return`<details class="mat qwrap" style="margin:0 aut
 
 /* ---------- listening audio ---------- */
 function listenBar(){if(EX.done)return'';const mock=EX.mode==='mock';const ph=EX.phase;
-  const msg=ph==='ready'?(mock?'Audio diputar sekali, keempat part berurutan. Pastikan suara perangkat menyala.':'Putar audio untuk part ini. Anda boleh mengulang.'):ph==='preview'?`Waktu membaca soal: <b id="pvLeft">${EX.pv||30}</b> detik`:ph==='audio'?`Audio berjalan · ${esc(EX.units[EX.playing||0].title)}`:ph==='check'?'Audio selesai. Waktu memeriksa jawaban 2 menit.':'Audio berhenti.';
+  const msg=ph==='ready'?(mock?'Audio diputar sekali, keempat part berurutan. Pastikan suara perangkat menyala.':'Putar audio untuk part ini. Anda boleh mengulang.'):ph==='preview'?`Waktu membaca soal: <b id="pvLeft">${EX.pv||30}</b> detik`:ph==='audio'?`Audio berjalan · ${esc(EX.units[EX.playing||0].title)}`:ph==='check'?'Audio selesai. Waktu memeriksa jawaban 2 menit.':'Audio selesai. Jam menunjukkan sisa waktu untuk melengkapi jawaban.';
   return`<div class="player"><div class="wave ${ph==='audio'?'on':''}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div style="flex:1 1 220px">${msg}<div class="muted">${EX.units[EX.playing||EX.cur||0]&&EX.units[EX.playing||EX.cur||0].audio?'Audio asli dari buku':'Mesin suara: '+(Speech.engine()==='claude'?'suara Claude':Speech.engine()==='browser'?'suara perangkat':'tidak tersedia')}</div></div>
   ${ph==='ready'||(!mock&&ph!=='audio'&&ph!=='preview')?`<button class="pri" id="playBtn">${mock?'Mulai audio':'Putar part ini'}</button>`:''}
   ${!mock&&(ph==='audio'||ph==='preview')?'<button id="stopBtn">Hentikan</button>':''}
   ${!mock?`<label class="row" style="gap:6px;font-size:14px">Kecepatan<select id="rateSel">${[.85,1,1.1,1.2].map(r=>`<option value="${r}" ${r==(EX.rate||settings.rate)?'selected':''}>${r}×</option>`).join('')}</select></label>`:''}</div>`}
-function wireListen(){if(EX.kind!=='listening'||EX.done)return;const p=$('#playBtn');p&&(p.onclick=()=>EX.mode==='mock'?playMock():playPart(EX.cur,true));
+function wireListen(){if(EX.kind!=='listening'||EX.done)return;const p=$('#playBtn');p&&(p.onclick=()=>EX.mode==='mock'?playMock():playPart(EX.cur,true).catch(()=>{}));
   const s=$('#stopBtn');s&&(s.onclick=()=>{Speech.stop();EX.pvAbort=true;setPhase('stopped')});
   const r=$('#rateSel');r&&(r.onchange=()=>{EX.rate=+r.value})}
 function setPhase(ph){EX.phase=ph;const p=$('#exBody .player');if(p){p.outerHTML=listenBar();wireListen()}else renderObjective()}
 async function preview(sec){EX.pv=sec;EX.pvAbort=false;setPhase('preview');for(let i=sec;i>0;i--){if(!EX||EX.done||EX.pvAbort)throw{code:'stopped'};EX.pv=i;const e=$('#pvLeft');e&&(e.textContent=i);await sleep(1000)}}
 function partLines(u){return u.script.map(([r,t])=>({role:r,text:t,spec:(u.voices||{})[r]}))}
 async function playPart(i,single){const u=EX.units[i];EX.playing=i;EX.plays=(EX.plays||0)+1;
-  if(u.audio){try{setPhase('audio');await playFile('audio/'+u.audio,single?(EX.rate||1):1);if(single)setPhase('stopped')}catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}return}
+  if(single){if(!EX.ls)EX.ls=Date.now();EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+estPart(u)+(u.audio?0:15)+60;EX.w0=0}
+  const ansWin=()=>{if(single){EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+60;EX.w0=0;setPhase('stopped')}};
+  if(u.audio){try{setPhase('audio');await playFile('audio/'+u.audio,single?(EX.rate||1):1);ansWin()}catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}return}
   try{await Speech.say([{role:'_n',text:`${u.title}. ${u.context||''} First, you have some time to look at the questions.`,spec:{acc:'en-GB',g:'m'}}],{rate:EX.rate});
     await preview(single?15:30);setPhase('audio');await Speech.say(partLines(u),{rate:EX.rate||settings.rate});
-    await Speech.say([{role:'_n',text:`That is the end of ${u.title}.`,spec:{acc:'en-GB',g:'m'}}]);if(single)setPhase('stopped')}
+    await Speech.say([{role:'_n',text:`That is the end of ${u.title}.`,spec:{acc:'en-GB',g:'m'}}]);ansWin()}
   catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}}
-async function playMock(){EX.elapsed=0;try{for(let i=EX.cur;i<EX.units.length;i++){if(!EX||EX.done)return;if(EX.cur!==i||i===0){EX.cur=i;renderObjective();$('#exBody').scrollTop=0}await playPart(i,false)}
-  EX.checkLeft=120;setPhase('check');toast('Audio selesai. 2 menit untuk memeriksa jawaban.')}catch(e){}}
+function estPart(u){if(u.dur)return Math.ceil(u.dur);const w=(u.script||[]).reduce((a,l)=>a+String(l[1]).split(/\s+/).length,0);return Math.ceil(w/150*60/(settings.rate||1)+(u.script||[]).length*.4+10)}
+async function playMock(){if(!EX.ls)EX.ls=Date.now();try{for(let i=EX.cur;i<EX.units.length;i++){if(!EX||EX.done)return;if(EX.cur!==i||i===0){EX.cur=i;renderObjective();$('#exBody').scrollTop=0}await playPart(i,false)}
+  EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+120;setPhase('check');toast('Audio selesai. 2 menit untuk memeriksa jawaban.')}catch(e){}}
 
 /* ---------- writing ---------- */
 let WX=null;
@@ -706,8 +712,9 @@ function startSpeaking(cfg){SP=Object.assign({turns:[],part:cfg.parts[0],pStart:
   $('#exBody').querySelector('#spGo').onclick=()=>{SP.started=true;$('#spGo').remove();spBegin()}}
 function tickS(){if(!SP.started)return;SP.elapsed++;const pe=SP.elapsed-SP.pStart;const c=$('#exClock');
   if(SP.phase==='prep'){SP.prepLeft--;c.textContent='Persiapan '+fmtT(SP.prepLeft);const e=$('#prepLeft');e&&(e.textContent=fmtT(SP.prepLeft));if(SP.prepLeft<=0)spEndPrep();return}
-  if(SP.phase==='talk'){SP.talkLeft--;c.textContent='Bicara '+fmtT(120-SP.talkLeft);c.classList.toggle('low',SP.talkLeft<=15);if(SP.talkLeft<=0)spStopTalk();return}
-  c.classList.remove('low');c.textContent=`Part ${SP.part} · ${fmtT(pe)}`}
+  if(SP.phase==='talk'){SP.talkLeft--;c.textContent='Bicara · sisa '+fmtT(SP.talkLeft);c.classList.toggle('low',SP.talkLeft<=15);if(SP.talkLeft<=0)spStopTalk();return}
+  if(SP.part===2){c.classList.remove('low');c.textContent='Part 2';return}
+  const bud=SP.part===1&&SP.parts.length>1?270:300;const left=bud-pe;c.classList.toggle('low',left<=30);c.textContent=`Part ${SP.part} · sisa ${left>=0?fmtT(left):'+'+fmtT(-left)}`}
 function renderS(){const b=$('#exBody');
   b.innerHTML=`<div class="sp"><div class="examiner"><div class="avatar" id="spAv" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="16" r="9" fill="var(--acc)"/><path d="M5 42c2-10 9-15 17-15s15 5 17 15" fill="var(--acc)"/></svg></div>
    <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Examiner</b><span class="row" style="gap:6px"><button class="ghost" id="spRep">Ulangi</button><button class="ghost" id="spTxt">${SP.showText?'Sembunyikan teks':'Tampilkan teks'}</button></span></div><div class="bubble ${SP.showText?'':'hide'}" id="spSay" aria-live="polite">Tekan "Mulai" saat siap. Gunakan headset bila ada.</div></div></div>
