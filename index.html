@@ -138,8 +138,12 @@ details.mat>div{padding:0 16px 16px}
 @media(max-width:820px){.exbody>.split{display:block;flex:none}.split>div{overflow:visible}.split>.passage{border-right:0;border-bottom:1px solid var(--line)}}
 .passage p{font:17px/1.7 "Source Serif 4",Georgia,serif;max-width:68ch}
 .passage .pl{font:700 15px "Space Grotesk",sans-serif;color:var(--acc);margin-right:8px}
-.qwrap{padding:20px max(16px,4vw);max-width:900px;margin:0 auto}
-.qgroup{margin-bottom:28px}.qgroup h4{margin-bottom:4px}.instr{font-size:15px;color:var(--muted);font-style:italic}
+.qwrap{padding:24px max(16px,4vw);max-width:1180px;margin:0 auto;font-size:17px}
+@media(max-width:600px){.extitle{display:none}.exbar{justify-content:space-between}.clock{font-size:16px;padding:6px 10px}}
+.qgroup{margin-bottom:32px}.qgroup h4{margin-bottom:4px;font-size:19px}.instr{font-size:16px;color:var(--muted);font-style:italic}
+.qtab{font-size:16px;table-layout:fixed;width:100%}.qtab th{font-size:15px;color:var(--ink);background:var(--panel)}.qtab td{line-height:1.5;padding:12px 10px}
+.qtab .gapin{width:100%;margin-top:4px;display:block}
+@media(max-width:700px){.qtab{table-layout:auto}.qtab thead{display:none}.qtab tr{display:block;padding:10px 0;border-bottom:2px solid var(--line)}.qtab td{display:block;border:0;padding:6px 0}.qtab td::before{content:attr(data-l);display:block;font-size:13px;font-weight:600;color:var(--muted)}}
 .q{display:grid;grid-template-columns:2.4em minmax(0,1fr);gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .qn{font:700 15px "Space Grotesk",sans-serif;color:var(--acc);padding-top:10px}
 .opts{display:grid;gap:4px;margin-top:6px}
@@ -147,7 +151,7 @@ details.mat>div{padding:0 16px 16px}
 .opt:hover{background:var(--mist)}.opt input{min-height:0;margin-top:4px;width:18px;height:18px;flex:none;accent-color:var(--acc)}
 .opt.ok{background:var(--okbg);border-color:var(--acc2)}.opt.no{background:var(--badbg);border-color:var(--bad)}
 .gapbody{line-height:2.3;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 16px;white-space:pre-line}
-.gapin{min-height:36px;padding:4px 8px;width:9.5em;max-width:100%;font-weight:600}
+.gapin{min-height:40px;padding:6px 10px;width:10em;max-width:100%;font-weight:600;font-size:16px}
 .gapin.ok{border-color:var(--acc2);background:var(--okbg)}.gapin.no{border-color:var(--bad);background:var(--badbg)}
 .gn{font:700 13px "Space Grotesk",sans-serif;color:var(--acc);margin-right:3px}
 .optbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:4px 16px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0;font-size:15px;background:var(--paper)}
@@ -547,7 +551,7 @@ function groupHTML(g,done){const res=EX.res||{};let h=`<section class="qgroup">$
   const inp=(n,sel)=>sel?`<select class="gapin${cls(n)}" data-n="${n}" aria-label="Question ${n}" ${done?'disabled':''}><option value=""></option>${g.options.map(o=>`<option ${EX.ans[n]===o.k?'selected':''}>${esc(o.k)}</option>`).join('')}</select>`:`<input class="gapin${cls(n)}" data-n="${n}" id="q${n}" aria-label="Question ${n}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(EX.ans[n]||'')}" ${done?'disabled':''}>`;
   const fill=s=>escB(s).replace(/\[\[(\d+)\]\]/g,(m,n)=>`<span class="gn">${n}</span>${inp(+n,g.select)}`);
   if(g.type==='gap'){
-    if(g.table)h+=`<div class="scroll"><table><thead><tr>${g.table.head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${g.table.rows.map(r=>`<tr>${r.map(c=>`<td>${fill(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    if(g.table)h+=`<table class="qtab"><thead><tr>${g.table.head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${g.table.rows.map(r=>`<tr>${r.map((c,ci)=>`<td data-l="${esc(g.table.head[ci]||'')}">${fill(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
     else if(g.body)h+=`<div class="gapbody">${fill(g.body)}</div>`;
     else h+=g.items.map(it=>`<div class="q" id="w${it.n}"><span class="qn">${it.n}</span><div>${fill(it.q||'[['+it.n+']]')}${fb(it,it.n)}</div></div>`).join('');
     if(done&&(g.table||g.body))h+=g.items.map(it=>fb(it,it.n).replace('<div class="fb">',`<div class="fb"><b>${it.n}.</b> `)).join('');
