@@ -531,7 +531,15 @@ function renderP(){const b=$('#pbody');const A=analyze();
 function startDrill(kind,tag){const list=kind==='reading'?allReading():allListening();
   const units=list.map(u=>Object.assign({},u,{groups:u.groups.filter(g=>g.tag===tag)})).filter(u=>u.groups.length);
   if(!units.length){toast('Belum ada soal untuk tipe ini.');return}
-  startObjective({kind,mode:'practice',title:'Drill: '+tag,units:units.slice(0,kind==='reading'?3:4),limit:kind==='reading'?Math.max(600,countQ(units.slice(0,3))*90):null,drill:tag})}
+  const pick=renumber(shuffle(units).slice(0,kind==='reading'?3:4));
+  startObjective({kind,mode:'practice',title:'Drill: '+tag,units:pick,limit:kind==='reading'?Math.max(600,countQ(pick)*90):null,drill:tag})}
+/* Drill menggabungkan soal dari beberapa tes yang nomornya sama (1–10, 1–10, ...): beri nomor urut baru agar jawaban tidak saling menimpa. */
+function renumber(units){let n=1;return units.map(u=>{const map={};
+  const groups=u.groups.map(g=>{const items=g.items.map(it=>{if(Array.isArray(it.n)){const nn=it.n.map(()=>n++);it.n.forEach((o,i)=>map[o]=nn[i]);return Object.assign({},it,{n:nn})}map[it.n]=n;return Object.assign({},it,{n:n++})});
+    const rm=s=>s&&s.replace(/\[\[(\d+)\]\]/g,(m,k)=>'[['+(map[k]!=null?map[k]:k)+']]');
+    const items2=items.map(it=>it.q?Object.assign({},it,{q:rm(it.q)}):it);const ns=items2.flatMap(itemNums);
+    return Object.assign({},g,{items:items2,body:rm(g.body),table:g.table?Object.assign({},g.table,{rows:g.table.rows.map(r=>r.map(rm))}):undefined,range:ns[0]+(ns.length>1?'-'+ns[ns.length-1]:'')})});
+  return Object.assign({},u,{groups})})}
 
 /* ---------- objective exam (reading / listening) ---------- */
 let EX=null,TICK=null;
@@ -543,7 +551,7 @@ const saveProg=()=>{if(EX&&!EX.done&&EX.mode==='mock')S.set('inprog',{kind:EX.ki
 function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObjective(ip)}
 function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
-  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:estPart(EX.units[EX.cur])+(EX.units[EX.cur].audio?0:15)+60}
+  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0)}
   EX.t0=Date.now()-EX.elapsed*1000;
   renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick()}
 function tick(){if(EX&&!EX.done){let rem;
@@ -583,7 +591,7 @@ function groupHTML(g,done){const res=EX.res||{};let h=`<section class="qgroup">$
   else if(g.type==='match'){h+=g.items.map(it=>`<div class="q" id="w${it.n}"><span class="qn">${it.n}</span><div><div class="row" style="justify-content:space-between"><span>${esc(it.q)}</span><select class="gapin${cls(it.n)}" data-n="${it.n}" aria-label="Question ${it.n}" ${done?'disabled':''}><option value=""></option>${g.options.map(o=>`<option ${EX.ans[it.n]===o.k?'selected':''}>${esc(o.k)}</option>`).join('')}</select></div>${fb(it,it.n)}</div></div>`).join('')}
   return h+'</section>'}
 function renderObjective(){const done=EX.done;const u=EX.units[EX.cur];const b=$('#exBody');
-  const tabs=EX.units.length>1?`<div class="parttabs">${EX.units.map((x,i)=>`<button ${i===EX.cur?'class="pri"':''} data-cur="${i}">${EX.kind==='listening'?esc(x.title):'Passage '+(i+1)}</button>`).join('')}</div>`:'';
+  const tabs=EX.units.length>1?`<div class="parttabs">${EX.units.map((x,i)=>`<button ${i===EX.cur?'class="pri"':''} data-cur="${i}">${EX.drill?`Set ${i+1}${x.src?' · '+esc(x.src):''}`:EX.kind==='listening'?esc(x.title):'Passage '+(i+1)}</button>`).join('')}</div>`:'';
   const qs=`<div class="${EX.kind==='reading'?'':'qwrap'}">${EX.kind==='listening'&&u.context?`<p class="muted">${esc(u.context)}</p>`:''}${u.groups.map(g=>groupHTML(g,done)).join('')}</div>`;
   if(EX.kind==='reading'){b.innerHTML=tabs+`<div class="split"><div class="passage"><h2>${esc(u.title)}</h2>${u.paras.map(p=>`<p>${p.l?`<span class="pl">${esc(p.l)}</span>`:''}${esc(p.t)}</p>`).join('')}</div><div>${qs}</div></div>`}
   else{b.innerHTML=(EX.kind==='listening'?listenBar():'')+tabs+qs+(done&&EX.kind==='listening'?transcriptHTML(u):'')}
@@ -632,8 +640,8 @@ function setPhase(ph){EX.phase=ph;const p=$('#exBody .player');if(p){p.outerHTML
 async function preview(sec){EX.pv=sec;EX.pvAbort=false;setPhase('preview');for(let i=sec;i>0;i--){if(!EX||EX.done||EX.pvAbort)throw{code:'stopped'};EX.pv=i;const e=$('#pvLeft');e&&(e.textContent=i);await sleep(1000)}}
 function partLines(u){return u.script.map(([r,t])=>({role:r,text:t,spec:(u.voices||{})[r]}))}
 async function playPart(i,single){const u=EX.units[i];EX.playing=i;EX.plays=(EX.plays||0)+1;
-  if(single){if(!EX.ls)EX.ls=Date.now();EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+estPart(u)+(u.audio?0:15)+60;EX.w0=0}
-  const ansWin=()=>{if(single){EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+60;EX.w0=0;setPhase('stopped')}};
+  if(single){if(!EX.ls)EX.ls=Date.now();EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);const need=estPart(u)+(u.audio?0:15)+60;if(EX.limit-EX.elapsed<need){EX.limit=EX.elapsed+need;EX.w0=0}}
+  const ansWin=()=>{if(single){EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);if(EX.limit-EX.elapsed<60){EX.limit=EX.elapsed+60;EX.w0=0}setPhase('stopped')}};
   if(u.audio){try{setPhase('audio');await playFile('audio/'+u.audio,single?(EX.rate||1):1);ansWin()}catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}return}
   try{await Speech.say([{role:'_n',text:`${u.title}. ${u.context||''} First, you have some time to look at the questions.`,spec:{acc:'en-GB',g:'m'}}],{rate:EX.rate});
     await preview(single?15:30);setPhase('audio');await Speech.say(partLines(u),{rate:EX.rate||settings.rate});
