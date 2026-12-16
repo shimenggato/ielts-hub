@@ -407,7 +407,7 @@ const VIEWS={home:vHome,mock:vMock,practice:vPractice,grammar:vGrammar,speaking:
 /* riwayat navigasi internal: menu + sub-tab (topik grammar, tab materi, tab latihan) */
 const NAVST=[];let NAVCUR=null,NAVBACK=false;
 const navSnap=()=>({h:VIEWS[(location.hash||'#home').slice(1)]?(location.hash||'#home'):'#home',GSEL,MTAB,MCAT,PTAB});
-function navTrack(){const s=navSnap();if(NAVCUR&&!NAVBACK&&JSON.stringify(s)!==JSON.stringify(NAVCUR)){NAVST.push(NAVCUR);if(NAVST.length>40)NAVST.shift()}NAVBACK=false;NAVCUR=s;$('#backBtn').hidden=!NAVST.length}
+function navTrack(){const s=navSnap();if(NAVCUR&&!NAVBACK&&JSON.stringify(s)!==JSON.stringify(NAVCUR)){NAVST.push(NAVCUR);if(NAVST.length>40)NAVST.shift()}NAVBACK=false;NAVCUR=s;S.set('nav',s);$('#backBtn').hidden=!NAVST.length}
 function navBack(){const s=NAVST.pop();if(!s)return;NAVBACK=true;GSEL=s.GSEL;MTAB=s.MTAB;MCAT=s.MCAT;PTAB=s.PTAB;if(location.hash!==s.h)location.hash=s.h;else route()}
 $('#backBtn').onclick=navBack;
 function route(){navTrack();const k=(location.hash||'#home').slice(1);const v=VIEWS[k]?k:'home';$$('.tabs a,.bnav a').forEach(a=>a.setAttribute('aria-current',a.getAttribute('href')==='#'+v?'page':'false'));$('#view').innerHTML='';VIEWS[v]($('#view'));window.scrollTo(0,0)}
@@ -551,15 +551,22 @@ function renumber(units){let n=1;return units.map(u=>{const map={};
 let EX=null,TICK=null;
 function openExam(title){$('#exam').hidden=false;document.body.style.overflow='hidden';$('#exTitle').textContent=title;$('#exNav').hidden=true;$('#exSubmit').hidden=false;$('#exSubmit').textContent='Selesai';const c=$('#exClock');c.hidden=false;c.textContent='Belum mulai';c.classList.remove('low')}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&TICK)tick()});
-function closeExam(){clearInterval(TICK);TICK=null;Speech.stop();if(Mic.active)Mic.stop();$('#exam').hidden=true;document.body.style.overflow='';EX=null;SP=null;WX=null;route()}
+function closeExam(){S.del('live');clearInterval(TICK);TICK=null;Speech.stop();if(Mic.active)Mic.stop();$('#exam').hidden=true;document.body.style.overflow='';EX=null;SP=null;WX=null;route()}
 $('#exClose').onclick=async()=>{const live=(EX&&!EX.done)||(WX&&!WX.done)||(SP&&!SP.done);if(live&&!(await ask('Keluar dari tes? Progres Reading/Listening/Writing disimpan dan dapat dilanjutkan.','Keluar')))return;closeExam()};
-const saveProg=()=>{if(EX&&!EX.done&&EX.mode==='mock')S.set('inprog',{kind:EX.kind,mode:EX.mode,title:EX.title,units:EX.units,limit:EX.limit,ans:EX.ans,flags:EX.flags,elapsed:EX.elapsed,cur:EX.cur,setId:EX.setId});else if(WX&&!WX.done&&WX.mode==='mock')S.set('inprog',{kind:'writing',mode:WX.mode,title:WX.title,t1:WX.t1,t2:WX.t2,limit:WX.limit,texts:WX.texts,elapsed:WX.elapsed})};
+/* progres disimpan untuk semua mode: 'live' dipulihkan otomatis saat halaman dimuat ulang; 'inprog' khusus mock (banner Lanjutkan) */
+const saveProg=()=>{let s=null;
+  if(EX&&!EX.done){if(EX.kind==='listening'&&EX.ls)EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);else if(EX.t0&&EX.kind!=='listening')EX.elapsed=Math.max(EX.elapsed,Math.floor((Date.now()-EX.t0)/1000));
+    s={kind:EX.kind,mode:EX.mode,title:EX.title,units:EX.units,limit:EX.limit,ans:EX.ans,flags:EX.flags,elapsed:EX.elapsed,cur:EX.cur,setId:EX.setId,drill:EX.drill,gids:EX.gids,gcount:EX.gcount,started:!!(EX.kind!=='listening'||EX.ls),resumed:1}}
+  else if(WX&&!WX.done){if(WX.t0)WX.elapsed=Math.max(WX.elapsed,Math.floor((Date.now()-WX.t0)/1000));s={kind:'writing',mode:WX.mode,title:WX.title,t1:WX.t1,t2:WX.t2,limit:WX.limit,texts:WX.texts,elapsed:WX.elapsed,resumed:1}}
+  if(!s)return;S.set('live',s);if(s.mode==='mock')S.set('inprog',s)};
+addEventListener('pagehide',saveProg);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProg()});
 function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObjective(ip)}
 function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
-  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0);EX.limit0=EX.limit}
+  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0);EX.limit0=EX.limit;
+    if(cfg.resumed&&cfg.started&&cfg.elapsed>0){EX.ls=Date.now()-cfg.elapsed*1000;if(cfg.limit)EX.limit=cfg.limit;EX.anyHeard=true}}
   EX.t0=Date.now()-EX.elapsed*1000;
-  renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick()}
+  renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick();saveProg()}
 function tick(){if(EX&&!EX.done){let rem;
     if(EX.kind==='listening'){const c=$('#exClock');if(!EX.ls){c.textContent='Belum mulai · '+fmtT(EX.limit);c.classList.remove('low');return}
       EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);rem=EX.limit-EX.elapsed;c.textContent=(EX.phase==='check'?'Periksa ':'')+(rem>=0?fmtT(rem):'+'+fmtT(-rem));c.classList.toggle('low',rem<=120);
@@ -617,7 +624,7 @@ function onAns(e){if(!EX||EX.done)return;const t=e.target;const n=t.dataset.n;if
   if(e.type==='change'||t.tagName==='INPUT')renderNavLite();saveProg()}
 function renderNavLite(){$$('#exNav [data-go]').forEach(b=>{const k=+b.dataset.go;const a=EX.ans[k];const multi=EX.units.some(u=>u.groups.some(g=>g.items.some(it=>Array.isArray(it.n)&&it.n.includes(k)&&(EX.ans[it.n[0]]||[]).length)));b.classList.toggle('ans',(a!=null&&a!==''&&!(Array.isArray(a)&&!a.length))||multi)})}
 $('#exSubmit').onclick=async()=>{if(EX&&!EX.done){const empty=EX.nums.filter(k=>{const a=EX.ans[k];return a==null||a===''}).length;if(!(await ask(empty?`${empty} soal belum dijawab. Kumpulkan sekarang?`:'Kumpulkan jawaban?','Kumpulkan')))return;submitObjective(false)}else if(WX&&!WX.done){if(await ask('Kumpulkan tulisan untuk dinilai?','Kumpulkan'))submitWriting()}else if(SP&&!SP.done){if(await ask('Akhiri tes speaking dan minta penilaian?','Akhiri'))spFinish()}};
-function submitObjective(auto){Speech.stop();EX.done=true;EX.phase='done';if(EX.mode==='mock')S.del('inprog');
+function submitObjective(auto){Speech.stop();EX.done=true;EX.phase='done';S.del('live');if(EX.mode==='mock')S.del('inprog');
   const rs=grade(EX.units,EX.ans);EX.res=Object.fromEntries(rs.map(r=>[r.n,r]));const raw=rs.filter(r=>r.ok).length,total=rs.length;
   const isG=EX.kind==='grammar';const est=total!==40;const band=isG?null:rawToBand(raw,total,EX.kind);const types={};rs.forEach(r=>{types[r.tag]=types[r.tag]||[0,0];types[r.tag][1]++;if(r.ok)types[r.tag][0]++});
   addHist({section:EX.kind,mode:EX.mode,title:EX.title,raw,total,band:isG?undefined:band,est,types,over:EX.limit&&EX.elapsed>EX.limit?EX.elapsed-EX.limit:0,plays:EX.plays||0});
@@ -675,7 +682,7 @@ function chartSVG(c){if(c.kind==='table')return`<div class="scroll"><table><thea
       s+=`<text x="${cx}" y="16" text-anchor="middle" font-size="14" font-weight="600" fill="var(--ink)">${esc(p.name)}</text>`;
       p.parts.forEach(([nm,v])=>{const a2=a+v/tot*Math.PI*2;const k=names.indexOf(nm)+1;const lg=a2-a>Math.PI?1:0;s+=`<path d="M${cx},${cy} L${cx+r*Math.cos(a)},${cy+r*Math.sin(a)} A${r},${r} 0 ${lg} 1 ${cx+r*Math.cos(a2)},${cy+r*Math.sin(a2)} Z" fill="var(--c${k})" stroke="var(--paper)" stroke-width="1.5"/>`;const m=(a+a2)/2;s+=`<text x="${cx+r*.68*Math.cos(m)}" y="${cy+r*.68*Math.sin(m)+4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" style="stroke:rgba(0,0,0,.35)">${v}%</text>`;a=a2})});
     return s+'</svg>'+leg(names)}return''}
-function startWriting(cfg){WX=Object.assign({texts:{t1:'',t2:''},elapsed:0},cfg,{done:false});WX.t0=Date.now()-WX.elapsed*1000;WX.tab=WX.t1?'t1':'t2';EX=null;SP=null;openExam(WX.title);renderW();clearInterval(TICK);TICK=setInterval(tick,1000);tickW(true)}
+function startWriting(cfg){WX=Object.assign({texts:{t1:'',t2:''},elapsed:0},cfg,{done:false});WX.t0=Date.now()-WX.elapsed*1000;WX.tab=WX.t1?'t1':'t2';EX=null;SP=null;openExam(WX.title);renderW();clearInterval(TICK);TICK=setInterval(tick,1000);tickW(true);saveProg()}
 const wc=s=>(String(s).trim().match(/[A-Za-z0-9’'-]+/g)||[]).length;
 function renderW(){const t=WX[WX.tab];const min=WX.tab==='t1'?150:250;const b=$('#exBody');
   const tabs=WX.t1&&WX.t2?`<div class="parttabs">${['t1','t2'].map(k=>`<button ${WX.tab===k?'class="pri"':''} data-wt="${k}">Task ${k[1]} <span class="muted" style="color:inherit;opacity:.8">· ${wc(WX.texts[k])} kata</span></button>`).join('')}</div>`:'';
@@ -701,7 +708,7 @@ function heuristicW(task,text){const n=wc(text);const sents=text.split(/[.!?]+\s
   const cx=(text.match(/\b(which|who|whom|whose|although|unless|whereas|if|when|because|since|while)\b/gi)||[]).length;const paras=text.split(/\n\s*\n/).filter(x=>x.trim()).length;
   let b=5;if(n>=(task===1?150:250))b+=.5;else b-=1;if(paras>=(task===1?3:4))b+=.5;if(ttr>.72)b+=.5;if(link>=5)b+=.5;if(cx>=Math.max(4,sents.length*.4))b+=.5;b=Math.min(7,Math.max(3,b));
   return{band:b,stats:{n,paras,ttr:ttr.toFixed(2),link,cx,avg:(n/Math.max(1,sents.length)).toFixed(1)}}}
-async function submitWriting(auto){WX.done=true;clearInterval(TICK);if(WX.mode==='mock')S.del('inprog');$('#exSubmit').hidden=true;const b=$('#exBody');
+async function submitWriting(auto){WX.done=true;clearInterval(TICK);S.del('live');if(WX.mode==='mock')S.del('inprog');$('#exSubmit').hidden=true;const b=$('#exBody');
   const tasks=[WX.t1?1:null,WX.t2?2:null].filter(Boolean);b.innerHTML=`<div class="res"><h2>${auto?'Waktu habis · ':''}Penilaian Writing</h2><div id="wres"></div></div>`;const out=$('#wres');const results={};
   for(const k of tasks){const t=k===1?WX.t1:WX.t2,text=WX.texts['t'+k];const box=document.createElement('div');box.className='card';box.style.marginBottom='16px';out.append(box);
     box.innerHTML=`<h3>Task ${k}</h3><p class="muted"><span class="spin"></span> Examiner AI menilai… (bisa 20–60 detik)</p>`;
@@ -749,7 +756,7 @@ function vSpeaking(el){const A=analyze();const sc=A.crit.speaking||{};
   $('#sRand').onclick=()=>{$('#sCard').value=Math.floor(Math.random()*BANK.speaking.part2.length)};
   $('#sFull').onclick=()=>{const p=BANK.speaking.part1;const a=Math.floor(Math.random()*p.length);let b2=(a+1+Math.floor(Math.random()*(p.length-1)))%p.length;startSpeaking({mode:'mock',coach:false,parts:[1,2,3],p1:[p[a],p[b2]],card:BANK.speaking.part2[+$('#sCard').value],title:'Speaking · tes lengkap'})};
   $('#sCoach').onclick=()=>{const part=+$('#sPart').value;startSpeaking({mode:'practice',coach:true,parts:[part],p1:[BANK.speaking.part1[+$('#sTopic').value]],card:BANK.speaking.part2[+$('#sCard2').value],title:'Speaking · latihan Part '+part})}}
-function startSpeaking(cfg){SP=Object.assign({turns:[],part:cfg.parts[0],pStart:0,elapsed:0,qi:0,ti:0,p3i:0,followups:0,showText:cfg.mode!=='mock'||settings.showText},cfg,{done:false});EX=null;WX=null;openExam(SP.title);$('#exSubmit').textContent='Akhiri';renderS();clearInterval(TICK);TICK=setInterval(tick,1000);
+function startSpeaking(cfg){S.del('live');SP=Object.assign({turns:[],part:cfg.parts[0],pStart:0,elapsed:0,qi:0,ti:0,p3i:0,followups:0,showText:cfg.mode!=='mock'||settings.showText},cfg,{done:false});EX=null;WX=null;openExam(SP.title);$('#exSubmit').textContent='Akhiri';renderS();clearInterval(TICK);TICK=setInterval(tick,1000);
   $('#exBody').querySelector('#spGo').onclick=()=>{SP.started=true;$('#spGo').remove();spBegin()}}
 function tickS(){if(!SP.started)return;SP.elapsed++;const pe=SP.elapsed-SP.pStart;const c=$('#exClock');
   if(SP.phase==='prep'){SP.prepLeft--;c.textContent='Persiapan '+fmtT(SP.prepLeft);const e=$('#prepLeft');e&&(e.textContent=fmtT(SP.prepLeft));if(SP.prepLeft<=0)spEndPrep();return}
@@ -1013,7 +1020,10 @@ function vSettings(el){const inArtifact=!!(window.claude&&window.claude.use);
   $('#stClr').onclick=async()=>{if(await ask('Hapus semua riwayat, analisis, dan soal AI di perangkat ini? Tindakan ini tidak dapat dibatalkan.','Hapus')){['hist','review','gen','inprog'].forEach(k=>S.del(k));toast('Data dihapus.');route()}}}
 
 /* ---------- boot ---------- */
+{const n=S.get('nav',null);const h=location.hash;
+  if(n&&n.h&&VIEWS[n.h.slice(1)]&&(!h||h===n.h)){GSEL=n.GSEL;MTAB=n.MTAB||MTAB;MCAT=n.MCAT;PTAB=n.PTAB||PTAB;if(!h){try{history.replaceState(null,'',n.h)}catch(e){location.hash=n.h}}}}
 route();
+{const ip=S.get('live',null);if(ip&&(ip.units||ip.t1||ip.t2)){try{resumeExam(ip);toast('Latihan dilanjutkan dari posisi terakhir.')}catch(e){S.del('live')}}}
 if('serviceWorker'in navigator&&!(window.claude&&window.claude.use)&&location.protocol.startsWith('http')){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 </script>
