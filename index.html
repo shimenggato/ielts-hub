@@ -529,7 +529,8 @@ function renderP(){const b=$('#pbody');const A=analyze();
     $('#t2gen').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;btn.textContent='Membuat…';try{const p=await ai(`Write one original, challenging IELTS Academic Writing Task 2 question on an abstract contemporary topic (band 8-9 level). Vary the question type. Return JSON {"type":"question type","prompt":"statement\\n\\nquestion"}`,{json:true,tier:'quick'});if(!p.prompt)throw{message:'Format tidak valid'};startWriting({mode:'practice',title:'Latihan Task 2 (AI)',t2:{id:'gen-'+uid(),type:p.type||'',prompt:p.prompt},limit:2400})}catch(err){toast(aiErr(err))}btn.disabled=false;btn.textContent='Buat'};
   }else{b.innerHTML=`<p>Speaking memiliki menu sendiri dengan examiner AI.</p><a class="btn pri" href="#speaking">Buka Speaking AI</a>`}}
 function startDrill(kind,tag){const list=kind==='reading'?allReading():allListening();
-  const units=list.map(u=>Object.assign({},u,{groups:u.groups.filter(g=>g.tag===tag)})).filter(u=>u.groups.length);
+  // Listening: audio selalu memutar part utuh, jadi seluruh soal part ikut ditampilkan agar urutannya sama dengan audio.
+  const units=kind==='listening'?list.filter(u=>u.groups.some(g=>g.tag===tag)):list.map(u=>Object.assign({},u,{groups:u.groups.filter(g=>g.tag===tag)})).filter(u=>u.groups.length);
   if(!units.length){toast('Belum ada soal untuk tipe ini.');return}
   const pick=renumber(shuffle(units).slice(0,kind==='reading'?3:4));
   startObjective({kind,mode:'practice',title:'Drill: '+tag,units:pick,limit:kind==='reading'?Math.max(600,countQ(pick)*90):null,drill:tag})}
@@ -571,7 +572,7 @@ function figHTML(name){if(name!=='mill')return'';return`<div class="scroll"><svg
 <path d="M268 175 h22" stroke="color-mix(in srgb,var(--ink) 25%,transparent)" stroke-width="8"/>
 ${[['A',96,222,66,44],['B',198,222,66,44],['C',96,138,66,50],['D',198,130,70,64],['E',96,56,66,48],['F',198,56,66,48],['G',292,120,52,96],['H',164,14,32,30]].map(([k,x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/><text x="${x+w/2}" y="${y+h/2+6}" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ink)">${k}</text>`).join('')}
 <text x="180" y="296" text-anchor="middle" font-size="12" fill="var(--muted)">Entrance</text><path d="M330 290 v-26 m-6 8 l6 -8 l6 8" fill="none" stroke="var(--ink)" stroke-width="1.5"/><text x="330" y="258" text-anchor="middle" font-size="12" fill="var(--ink)">N</text></svg></div>`}
-function groupHTML(g,done){const res=EX.res||{};let h=`<section class="qgroup">${EX.kind==='grammar'?`<span class="chip" style="margin-bottom:6px">${esc(g.tag)}</span>`:''}<h4>Questions ${esc(g.range)}</h4><p class="instr">${esc(g.instr)}</p>`;
+function groupHTML(g,done){const res=EX.res||{};let h=`<section class="qgroup">${EX.kind==='grammar'?`<span class="chip" style="margin-bottom:6px">${esc(g.tag)}</span>`:EX.drill&&EX.kind==='listening'?(g.tag===EX.drill?'<span class="chip" style="margin-bottom:6px">Fokus drill</span>':'<span class="chip warn" style="margin-bottom:6px">Soal lain di part ini (ikuti urutan audio)</span>'):''}<h4>Questions ${esc(g.range)}</h4><p class="instr">${esc(g.instr)}</p>`;
   if(g.figure)h+=figHTML(g.figure);
   if(g.img)h+=`<img src="img/${esc(g.img)}" alt="" style="max-width:min(100%,560px);display:block;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff">`;
   if(g.options&&g.options.some(o=>o.t))h+=`<div class="optbox">${g.options.map(o=>`<span><b>${esc(o.k)}</b>${esc(o.t)}</span>`).join('')}</div>`;
