@@ -336,12 +336,33 @@ const cefr=b=>b>=8.5?'C2':b>=7?'C1':b>=5.5?'B2':b>=4?'B1':'A2';
 const norm=s=>String(s??'').toLowerCase().replace(/[’‘`]/g,"'").replace(/\s+/g,' ').trim().replace(/[.,;:!?]+$/,'');
 const wordsOf=s=>norm(s).split(' ').filter(w=>w&&!/^[£$€]?\d[\d,.:/%-]*$/.test(w));
 function itemNums(it){return Array.isArray(it.n)?it.n:[it.n]}
+/* Penilaian isian ala IELTS: ketat pada ejaan, jamak, dan batas kata, tetapi menerima simbol mata uang/satuan
+   dan kata yang sudah tercetak di soal (mis. "£240" untuk "£ ___", "6 months" untuk "___ months"). */
+const numNorm=s=>s.replace(/^[£$€]\s*/,'').replace(/\s*(%|percent|per cent)$/,'').replace(/(\d),(\d{3})\b/g,'$1$2').replace(/\s*([ap])\.?m\.?$/,'').trim();
+function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function gapCtx(g,it){const src=g.body||(g.table?g.table.rows.flat().join('\n'):'')||it.q||'';const mk='[['+it.n+']]';const line=(src.split('\n').find(l=>l.includes(mk))||'').replace(/<[^>]+>/g,'');const k=line.indexOf(mk);if(k<0)return{pre:'',post:''};
+  const clean=s=>norm(s.replace(/\[\[\d+\]\]/g,' ').replace(/[().,;:]/g,' '));return{pre:clean(line.slice(0,k)).split(' ').filter(Boolean),post:clean(line.slice(k+mk.length)).split(' ').filter(Boolean)}}
+function gapCheck(giv,it,g){const keys=it.a;if(keys.some(a=>/^[;:,.]$/.test(a)))return{ok:keys.some(a=>String(giv).trim()===a)};
+  const G=norm(giv),K=keys.map(norm),same=x=>K.includes(x)||K.map(numNorm).includes(numNorm(x));
+  if(same(G))return{ok:true};
+  const {pre,post}=gapCtx(g,it);let s=G;
+  for(let n=Math.min(3,post.length);n>0;n--){const t=' '+post.slice(0,n).join(' ');if(s.endsWith(t)){s=s.slice(0,-t.length).trim();break}}
+  for(let n=Math.min(3,pre.length);n>0;n--){const t=pre.slice(-n).join(' ')+' ';if(s.startsWith(t)){s=s.slice(t.length).trim();break}}
+  if(s!==G&&same(s))return{ok:true,why:'Diterima, tetapi kata yang sudah tercetak di soal tidak perlu ditulis ulang.'};
+  const lim=g.limit,lt=lim===1?'satu kata':lim+' kata';
+  const art=s.match(/^(the|a|an)\s+(.*)$/);
+  if(art&&same(art[2])){if(!lim||wordsOf(s).length<=lim)return{ok:true};return{ok:false,why:`Isinya benar, tetapi artikel "${art[1]}" ikut dihitung sehingga melebihi batas ${lt}. Di tes asli ini dinilai salah.`}}
+  const b=art?art[2]:s;
+  if(K.some(k=>k+'s'===b||k===b+'s'||k+'es'===b||k===b+'es'))return{ok:false,why:'Bentuk tunggal/jamak tidak sesuai. Di IELTS, akhiran "-s" harus persis seperti yang diucapkan atau ditulis di teks.'};
+  if(K.some(k=>k.length>=4&&lev(k,b)<=2))return{ok:false,why:'Ejaannya kurang tepat. Di IELTS, ejaan yang salah dinilai salah.'};
+  if(lim&&wordsOf(G).length>lim)return{ok:false,why:`Melebihi batas ${lt}.`};
+  return{ok:false}}
 function grade(units,ans){const out=[];
   for(const u of units)for(const g of u.groups)for(const it of g.items){
     if(Array.isArray(it.n)){const giv=(ans[it.n[0]]||[]);const hit=giv.filter(x=>it.a.includes(x)).length;it.n.forEach((n,i)=>out.push({n,tag:g.tag,ok:hit>i,given:giv.join(', '),correct:it.a.join(', '),x:it.x,unit:u.id}));continue}
-    const giv=ans[it.n];let ok=false;
-    if(giv!=null&&giv!==''){if(g.type==='gap'&&!g.select){ok=it.a.some(a=>/^[;:,.]$/.test(a)?String(giv).trim()===a:norm(a)===norm(giv))}else ok=it.a.some(a=>String(a).toLowerCase()===String(giv).toLowerCase())}
-    out.push({n:it.n,tag:g.tag,ok,given:giv||'',correct:it.a.join(' / '),x:it.x,unit:u.id})}
+    const giv=ans[it.n];let ok=false,why='';
+    if(giv!=null&&giv!==''){if(g.type==='gap'&&!g.select){const r=gapCheck(giv,it,g);ok=r.ok;why=r.why||''}else ok=it.a.some(a=>String(a).toLowerCase()===String(giv).toLowerCase())}
+    out.push({n:it.n,tag:g.tag,ok,why,given:giv||'',correct:it.a.join(' / '),x:it.x,unit:u.id})}
   return out.sort((a,b)=>a.n-b.n)}
 
 /* ---------- history & analytics ---------- */
@@ -546,7 +567,7 @@ function groupHTML(g,done){const res=EX.res||{};let h=`<section class="qgroup">$
   if(g.figure)h+=figHTML(g.figure);
   if(g.img)h+=`<img src="img/${esc(g.img)}" alt="" style="max-width:min(100%,560px);display:block;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff">`;
   if(g.options&&g.options.some(o=>o.t))h+=`<div class="optbox">${g.options.map(o=>`<span><b>${esc(o.k)}</b>${esc(o.t)}</span>`).join('')}</div>`;
-  const fb=(it,n)=>{if(!done)return'';const r=res[n];return`<div class="fb">${r.ok?'<span class="yes">Benar</span>':`<span class="no">Salah</span> · jawaban Anda: <b>${esc(r.given||'(kosong)')}</b>`} · kunci: <b>${esc(r.correct)}</b>${it.x?` · ${esc(it.x)}`:''}</div>`};
+  const fb=(it,n)=>{if(!done)return'';const r=res[n];return`<div class="fb">${r.ok?'<span class="yes">Benar</span>':`<span class="no">Salah</span> · jawaban Anda: <b>${esc(r.given||'(kosong)')}</b>`} · kunci: <b>${esc(r.correct)}</b>${r.why?` · <b>${esc(r.why)}</b>`:''}${it.x?` · ${esc(it.x)}`:''}</div>`};
   const cls=n=>done?(res[n]&&res[n].ok?' ok':' no'):'';
   const inp=(n,sel)=>sel?`<select class="gapin${cls(n)}" data-n="${n}" aria-label="Question ${n}" ${done?'disabled':''}><option value=""></option>${g.options.map(o=>`<option ${EX.ans[n]===o.k?'selected':''}>${esc(o.k)}</option>`).join('')}</select>`:`<input class="gapin${cls(n)}" data-n="${n}" id="q${n}" aria-label="Question ${n}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(EX.ans[n]||'')}" ${done?'disabled':''}>`;
   const fill=s=>escB(s).replace(/\[\[(\d+)\]\]/g,(m,n)=>`<span class="gn">${n}</span>${inp(+n,g.select)}`);
