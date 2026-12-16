@@ -281,7 +281,7 @@ const aiErr=e=>e?.code==='not_granted'?'Izin AI ditolak di viewer ini.':e?.code=
 
 /* ---------- speech out ---------- */
 const Speech={token:0,voices:[],
-  engine(){if(settings.voice!=='browser'&&CAP.tts)return'claude';return'speechSynthesis'in window?'browser':'none'},
+  engine(){if(settings.voice!=='browser'&&CAP.tts&&!this.claudeDown)return'claude';return'speechSynthesis'in window?'browser':'none'},
   loadVoices(){try{this.voices=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang))}catch(e){}},
   pick(spec,idx){const vs=this.voices;if(!vs.length)return null;const acc=(spec&&spec.acc)||settings.accent;const g=spec&&spec.g;
     let pool=vs.filter(v=>v.lang.replace('_','-').toLowerCase().startsWith(acc.toLowerCase()));if(!pool.length)pool=vs;
@@ -292,7 +292,12 @@ const Speech={token:0,voices:[],
     this.stop();const my=++this.token;const rate=opt.rate||settings.rate||1;const eng=this.engine();
     if(eng==='claude'){const vm={};const names=['airy','buttery','glassy','rounded'];let k=0;
       const L=lines.map(l=>{if(!(l.role in vm))vm[l.role]=names[k++%4];return{text:l.text.slice(0,1900),voice:vm[l.role],language:'en'}});
-      try{await CAP.tts.speak(L,{rate})}catch(e){if(my!==this.token)throw{code:'stopped'};if(e&&e.code==='busy'){await sleep(400);return this.say(lines,opt)}throw e}
+      let heard=-1;let off=null;try{off=CAP.tts.onLine(({line})=>{heard=line})}catch(_){}
+      try{await CAP.tts.speak(L,{rate})}catch(e){try{off&&off()}catch(_){}if(my!==this.token)throw{code:'stopped'};if(e&&e.code==='busy'){await sleep(400);return this.say(lines,opt)}
+        // Kuota suara Claude habis / gangguan: lanjutkan dengan suara perangkat dari baris yang sedang terdengar.
+        if('speechSynthesis'in window){this.claudeDown=true;toast(e&&e.code==='rate_limited'?'Kuota suara Claude per jam habis. Audio dilanjutkan dengan suara perangkat.':'Suara Claude gagal. Audio dilanjutkan dengan suara perangkat.',5000);return this.say(lines.slice(Math.max(0,heard)),opt)}
+        throw{code:e&&e.code||'tts',message:'Suara Claude tidak tersedia saat ini dan perangkat tidak punya suara bawaan.'}}
+      try{off&&off()}catch(_){}
       if(my!==this.token)throw{code:'stopped'};return}
     if(eng==='none')throw{code:'no_tts',message:'Perangkat tidak mendukung suara (TTS).'};
     if(!this.voices.length)this.loadVoices();
@@ -552,7 +557,7 @@ const saveProg=()=>{if(EX&&!EX.done&&EX.mode==='mock')S.set('inprog',{kind:EX.ki
 function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObjective(ip)}
 function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
-  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0)}
+  if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0);EX.limit0=EX.limit}
   EX.t0=Date.now()-EX.elapsed*1000;
   renderObjective();clearInterval(TICK);TICK=setInterval(tick,1000);tick()}
 function tick(){if(EX&&!EX.done){let rem;
@@ -629,7 +634,7 @@ function transcriptHTML(u){return`<details class="mat qwrap" style="margin:0 aut
 
 /* ---------- listening audio ---------- */
 function listenBar(){if(EX.done)return'';const mock=EX.mode==='mock';const ph=EX.phase;
-  const msg=ph==='ready'?(mock?'Audio diputar sekali, keempat part berurutan. Pastikan suara perangkat menyala.':'Putar audio untuk part ini. Anda boleh mengulang.'):ph==='preview'?`Waktu membaca soal: <b id="pvLeft">${EX.pv||30}</b> detik`:ph==='audio'?`Audio berjalan · ${esc(EX.units[EX.playing||0].title)}`:ph==='check'?'Audio selesai. Waktu memeriksa jawaban 2 menit.':'Audio selesai. Jam menunjukkan sisa waktu untuk melengkapi jawaban.';
+  const msg=ph==='ready'?(mock?'Audio diputar sekali, keempat part berurutan. Pastikan suara perangkat menyala.':'Putar audio untuk part ini. Anda boleh mengulang.'):ph==='preview'?`Waktu membaca soal: <b id="pvLeft">${EX.pv||30}</b> detik`:ph==='audio'?`Audio berjalan · ${esc(EX.units[EX.playing||0].title)}`:ph==='check'?'Audio selesai. Waktu memeriksa jawaban 2 menit.':EX.afail?'<b>Audio gagal diputar.</b> Tekan "Putar part ini" untuk mencoba lagi, atau ganti mesin suara di Pengaturan.':EX.aheard?'Audio selesai. Jam menunjukkan sisa waktu untuk melengkapi jawaban.':'Audio dihentikan.';
   return`<div class="player"><div class="wave ${ph==='audio'?'on':''}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div style="flex:1 1 220px">${msg}<div class="muted">${EX.units[EX.playing||EX.cur||0]&&EX.units[EX.playing||EX.cur||0].audio?'Audio asli dari buku':'Mesin suara: '+(Speech.engine()==='claude'?'suara Claude':Speech.engine()==='browser'?'suara perangkat':'tidak tersedia')}</div></div>
   ${ph==='ready'||(!mock&&ph!=='audio'&&ph!=='preview')?`<button class="pri" id="playBtn">${mock?'Mulai audio':'Putar part ini'}</button>`:''}
   ${!mock&&(ph==='audio'||ph==='preview')?'<button id="stopBtn">Hentikan</button>':''}
@@ -640,14 +645,16 @@ function wireListen(){if(EX.kind!=='listening'||EX.done)return;const p=$('#playB
 function setPhase(ph){EX.phase=ph;const p=$('#exBody .player');if(p){p.outerHTML=listenBar();wireListen()}else renderObjective()}
 async function preview(sec){EX.pv=sec;EX.pvAbort=false;setPhase('preview');for(let i=sec;i>0;i--){if(!EX||EX.done||EX.pvAbort)throw{code:'stopped'};EX.pv=i;const e=$('#pvLeft');e&&(e.textContent=i);await sleep(1000)}}
 function partLines(u){return u.script.map(([r,t])=>({role:r,text:t,spec:(u.voices||{})[r]}))}
-async function playPart(i,single){const u=EX.units[i];EX.playing=i;EX.plays=(EX.plays||0)+1;
+async function playPart(i,single){const u=EX.units[i];EX.playing=i;EX.plays=(EX.plays||0)+1;EX.afail=false;EX.aheard=false;
   if(single){if(!EX.ls)EX.ls=Date.now();EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);const need=estPart(u)+(u.audio?0:15)+60;if(EX.limit-EX.elapsed<need){EX.limit=EX.elapsed+need;EX.w0=0}}
-  const ansWin=()=>{if(single){EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);if(EX.limit-EX.elapsed<60){EX.limit=EX.elapsed+60;EX.w0=0}setPhase('stopped')}};
-  if(u.audio){try{setPhase('audio');await playFile('audio/'+u.audio,single?(EX.rate||1):1);ansWin()}catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}return}
+  const ansWin=()=>{EX.aheard=true;EX.anyHeard=true;if(single){EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);if(EX.limit-EX.elapsed<60){EX.limit=EX.elapsed+60;EX.w0=0}setPhase('stopped')}};
+  if(u.audio){try{setPhase('audio');await playFile('audio/'+u.audio,single?(EX.rate||1):1);ansWin()}catch(e){if(e&&e.code!=='stopped'){audFail(single);toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}return}
   try{await Speech.say([{role:'_n',text:`${u.title}. ${u.context||''} First, you have some time to look at the questions.`,spec:{acc:'en-GB',g:'m'}}],{rate:EX.rate});
     await preview(single?15:30);setPhase('audio');await Speech.say(partLines(u),{rate:EX.rate||settings.rate});
     await Speech.say([{role:'_n',text:`That is the end of ${u.title}.`,spec:{acc:'en-GB',g:'m'}}]);ansWin()}
-  catch(e){if(e&&e.code!=='stopped'){toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}}
+  catch(e){if(e&&e.code!=='stopped'){audFail(single);toast(e.message||'Audio gagal diputar.');setPhase('stopped')}throw e}}
+/* Audio gagal sebelum ada yang terdengar: kembalikan jam ke kondisi awal agar waktu tidak terbuang. */
+function audFail(single){EX.afail=true;if(single&&!EX.anyHeard&&EX.limit0){EX.ls=null;EX.limit=EX.limit0;EX.elapsed=0}}
 function estPart(u){if(u.dur)return Math.ceil(u.dur);const w=(u.script||[]).reduce((a,l)=>a+String(l[1]).split(/\s+/).length,0);return Math.ceil(w/150*60/(settings.rate||1)+(u.script||[]).length*.4+10)}
 async function playMock(){if(!EX.ls)EX.ls=Date.now();try{for(let i=EX.cur;i<EX.units.length;i++){if(!EX||EX.done)return;if(EX.cur!==i||i===0){EX.cur=i;renderObjective();$('#exBody').scrollTop=0}await playPart(i,false)}
   EX.elapsed=Math.floor((Date.now()-EX.ls)/1000);EX.limit=EX.elapsed+120;setPhase('check');toast('Audio selesai. 2 menit untuk memeriksa jawaban.')}catch(e){}}
