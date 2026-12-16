@@ -533,11 +533,33 @@ function renderP(){const b=$('#pbody');const A=analyze();
     $$('[data-t2]',b).forEach(x=>x.onclick=()=>startWriting({mode:'practice',title:'Latihan Task 2',t2:BANK.writing.t2[+x.dataset.t2],limit:2400}));
     $('#t2gen').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;btn.textContent='Membuat…';try{const p=await ai(`Write one original, challenging IELTS Academic Writing Task 2 question on an abstract contemporary topic (band 8-9 level). Vary the question type. Return JSON {"type":"question type","prompt":"statement\\n\\nquestion"}`,{json:true,tier:'quick'});if(!p.prompt)throw{message:'Format tidak valid'};startWriting({mode:'practice',title:'Latihan Task 2 (AI)',t2:{id:'gen-'+uid(),type:p.type||'',prompt:p.prompt},limit:2400})}catch(err){toast(aiErr(err))}btn.disabled=false;btn.textContent='Buat'};
   }else{b.innerHTML=`<p>Speaking memiliki menu sendiri dengan examiner AI.</p><a class="btn pri" href="#speaking">Buka Speaking AI</a>`}}
+/* catatan per set soal & per butir grammar: dipakai agar drill area lemah memilih soal yang belum dikuasai */
+const ukey=u=>u.id||(u.genAt?'ai'+u.genAt:(u.src||'')+'|'+u.title);
+function qlog(){const q=S.get('qlog',null);if(q&&q.v===1)return q;const L={v:1,u:{},g:{}};
+  // isi awal dari riwayat lama (Exercise N dan mock); drill lama tidak dapat dipetakan ke set tertentu
+  try{const R=allReading(),Ls=allListening();for(const e of hist()){if(!e.types||!e.ts)continue;let us=[];const m=/^(Reading|Listening) · Exercise (\d+)$/.exec(e.title||'');
+    if(m){const u=(m[1]==='Reading'?R:Ls)[+m[2]-1];u&&us.push(u)}else if(e.mode==='mock'){const mk=BANK.mocks.find(x=>e.title&&e.title.startsWith(x.title+' · '));mk&&(us=mk[e.section]||[])}
+    for(const u of us){const k=ukey(u);L.u[k]=L.u[k]||{};for(const g of u.groups){const t=e.types[g.tag];if(t)L.u[k][g.tag]=[t[0],t[1],e.ts]}}}}catch(err){}
+  S.set('qlog',L);return L}
+function logResult(units,res){const L=qlog(),now=Date.now();
+  for(const u of units){if(String(u.id||'').startsWith('g-')){for(const g of u.groups)for(const it of g.items)if(it.k){const r=res[it.n];r&&(L.g[it.k]=[r.ok?1:0,now])}continue}
+    const k=ukey(u),acc={};for(const g of u.groups)for(const it of g.items)for(const n of itemNums(it)){const r=res[n];if(!r)continue;acc[g.tag]=acc[g.tag]||[0,0];acc[g.tag][1]++;if(r.ok)acc[g.tag][0]++}
+    L.u[k]=L.u[k]||{};for(const[t,[c,n]]of Object.entries(acc))L.u[k][t]=[c,n,now]}
+  const ks=Object.keys(L.g);if(ks.length>3000)ks.sort((a,b)=>L.g[a][1]-L.g[b][1]).slice(0,ks.length-3000).forEach(x=>delete L.g[x]);S.set('qlog',L)}
+/* urutan: belum pernah dikerjakan (acak) -> masih lemah (paling lama dulu) -> sudah dikuasai (paling lama dulu) */
+function rankUnits(units,tag,thr){const L=qlog();const sc=u=>{const r=(L.u[ukey(u)]||{})[tag];if(!r)return[0,0];return[r[0]/r[1]>=thr?2:1,r[2]]};
+  return shuffle(units).map(u=>({u,s:sc(u)})).sort((a,b)=>a.s[0]-b.s[0]||a.s[1]-b.s[1])}
+function rankItems(pool){const L=qlog();const sc=p=>{const r=L.g[p.it.k||gk(p)];if(!r)return[0,0];return[r[0]?2:1,r[1]]};
+  return shuffle(pool).map(p=>({p,s:sc(p)})).sort((a,b)=>a.s[0]-b.s[0]||a.s[1]-b.s[1])}
+const gk=p=>p.tid+'|'+String(p.it.q).slice(0,90);
 function startDrill(kind,tag){const list=kind==='reading'?allReading():allListening();
   // Listening: audio selalu memutar part utuh, jadi seluruh soal part ikut ditampilkan agar urutannya sama dengan audio.
   const units=kind==='listening'?list.filter(u=>u.groups.some(g=>g.tag===tag)):list.map(u=>Object.assign({},u,{groups:u.groups.filter(g=>g.tag===tag)})).filter(u=>u.groups.length);
   if(!units.length){toast('Belum ada soal untuk tipe ini.');return}
-  const pick=renumber(shuffle(units).slice(0,kind==='reading'?3:4));
+  const want=kind==='reading'?3:4,rk=rankUnits(units,tag,needAcc(settings.target)),chosen=rk.slice(0,want);
+  const fresh=chosen.filter(x=>x.s[0]===0).length,mastered=chosen.filter(x=>x.s[0]===2).length;
+  if(!fresh)toast(mastered?'Semua set tipe ini sudah pernah dikerjakan dan sebagian sudah dikuasai. Untuk soal baru, gunakan "Buat soal AI" di menu Latihan.':'Semua set tipe ini sudah pernah dikerjakan. Ditampilkan set yang skornya masih rendah.');
+  const pick=renumber(chosen.map(x=>x.u));
   startObjective({kind,mode:'practice',title:'Drill: '+tag,units:pick,limit:kind==='reading'?Math.max(600,countQ(pick)*90):null,drill:tag})}
 /* Drill menggabungkan soal dari beberapa tes yang nomornya sama (1–10, 1–10, ...): beri nomor urut baru agar jawaban tidak saling menimpa. */
 function renumber(units){let n=1;return units.map(u=>{const map={};
@@ -627,6 +649,7 @@ $('#exSubmit').onclick=async()=>{if(EX&&!EX.done){const empty=EX.nums.filter(k=>
 function submitObjective(auto){Speech.stop();EX.done=true;EX.phase='done';S.del('live');if(EX.mode==='mock')S.del('inprog');
   const rs=grade(EX.units,EX.ans);EX.res=Object.fromEntries(rs.map(r=>[r.n,r]));const raw=rs.filter(r=>r.ok).length,total=rs.length;
   const isG=EX.kind==='grammar';const est=total!==40;const band=isG?null:rawToBand(raw,total,EX.kind);const types={};rs.forEach(r=>{types[r.tag]=types[r.tag]||[0,0];types[r.tag][1]++;if(r.ok)types[r.tag][0]++});
+  try{logResult(EX.units,EX.res)}catch(err){}
   addHist({section:EX.kind,mode:EX.mode,title:EX.title,raw,total,band:isG?undefined:band,est,types,over:EX.limit&&EX.elapsed>EX.limit?EX.elapsed-EX.limit:0,plays:EX.plays||0});
   const nx=EX.mode==='mock'?nextFull(EX.kind):false;
   const accP=Math.round(raw/total*100);const lvl=accP>=90?'kontrol setara band 8–9':accP>=75?'setara band 7–7,5':accP>=60?'setara band 6–6,5':'di bawah band 6';
@@ -900,15 +923,15 @@ async function genMock(diff,out){if(aiMode()==='none'){out.innerHTML='<p class="
 
 /* ---------- grammar engine ---------- */
 function gUnits(pool,title){const groups=[];let n=1;
-  for(const {tag,tid,it} of pool){const type=it.t==='m'?'mcq':'gap';let g=groups[groups.length-1];
+  for(const p of pool){const {tag,tid,it}=p,k=gk(p);const type=it.t==='m'?'mcq':'gap';let g=groups[groups.length-1];
     if(!g||g.tag!==tag||g.type!==type){g={type,tag,tid,instr:type==='mcq'?'Choose the correct answer.':'Complete the sentence. Type the missing word(s) or punctuation mark.',items:[]};groups.push(g)}
-    if(type==='mcq'){const ord=shuffle(it.o.map((_,i)=>i));g.items.push({n,q:it.q,opts:ord.map((oi,k)=>({k:'ABCD'[k],t:it.o[oi]})),a:['ABCD'[ord.indexOf(it.a)]],x:it.x})}
-    else g.items.push({n,q:it.q.replace('___','[['+n+']]'),a:it.a,x:it.x});n++}
+    if(type==='mcq'){const ord=shuffle(it.o.map((_,i)=>i));g.items.push({n,q:it.q,opts:ord.map((oi,k)=>({k:'ABCD'[k],t:it.o[oi]})),a:['ABCD'[ord.indexOf(it.a)]],x:it.x,k})}
+    else g.items.push({n,q:it.q.replace('___','[['+n+']]'),a:it.a,x:it.x,k});n++}
   groups.forEach(g=>{const ns=g.items.map(i=>i.n);g.range=ns[0]+(ns.length>1?'-'+ns[ns.length-1]:'')});
   return[{id:'g-'+uid(),title,groups}]}
 function startGrammar(ids,o={}){let pool=[];ids.forEach(id=>pool.push(...GT[id].items.map(it=>({tag:GT[id].title,tid:id,it}))));
   if(!o.count&&ids.length===1)o.count=10;
-  if(o.count){pool=shuffle(pool).slice(0,o.count);pool.sort((x,y)=>ids.indexOf(x.tid)-ids.indexOf(y.tid)||(x.it.t>y.it.t?-1:x.it.t<y.it.t?1:0))}
+  if(o.count){pool=rankItems(pool).slice(0,o.count).map(x=>x.p);pool.sort((x,y)=>ids.indexOf(x.tid)-ids.indexOf(y.tid)||(x.it.t>y.it.t?-1:x.it.t<y.it.t?1:0))}
   startObjective({kind:'grammar',mode:'practice',title:o.title||('Grammar · '+GT[ids[0]].title),units:gUnits(pool,'Grammar'),limit:pool.length*60,gids:ids,gcount:o.count})}
 /* 10 soal baru buatan AI untuk satu topik (variasi tanpa batas di atas bank 22 soal). */
 async function genGrammar(id,btn){const t=GT[id];if(aiMode()==='none'){toast('AI belum aktif. Isi API key di Pengaturan atau buka lewat claude.ai.');return}
@@ -921,7 +944,7 @@ Return a JSON array: [{"type":"mcq","q":"sentence with ___","options":["...","..
     if(items.length<5)throw{message:'Soal dari AI tidak lengkap. Coba lagi.'};
     startObjective({kind:'grammar',mode:'practice',title:'Grammar · '+t.title+' (soal AI)',units:gUnits(items.map(it=>({tag:t.title,tid:id,it})),'Grammar'),limit:items.length*60,gids:[id],gcount:10})}
   catch(e){toast(aiErr(e))}finally{if(btn){btn.disabled=false;btn.textContent=lbl}}}
-function startVocab(count){const pool=shuffle(GR.VQUIZ).slice(0,count||20).map(it=>({tag:'Vocabulary & kolokasi',tid:'vocab',it})).sort((x,y)=>x.it.t<y.it.t?1:-1);
+function startVocab(count){const pool=rankItems(GR.VQUIZ.map(it=>({tag:'Vocabulary & kolokasi',tid:'vocab',it}))).slice(0,count||20).map(x=>x.p).sort((x,y)=>x.it.t<y.it.t?1:-1);
   startObjective({kind:'grammar',mode:'practice',title:'Kuis vocabulary & kolokasi',units:gUnits(pool,'Vocabulary'),limit:pool.length*45,gids:['vocab'],gcount:count||20})}
 function diagHTML(types,kind){const isG=kind==='grammar';const thr=isG?.8:needAcc(settings.target);
   const rows=Object.entries(types).filter(([t,[c,n]])=>c/n<thr).sort((x,y)=>x[1][0]/x[1][1]-y[1][0]/y[1][1]);
@@ -1017,7 +1040,7 @@ function vSettings(el){const inArtifact=!!(window.claude&&window.claude.use);
     if(window.claude&&window.claude.use){try{const dl=await claude.use('downloads');if(dl){await dl.save({filename:'ielts-hub-data.json',data});toast('File ekspor disiapkan.');return}}catch(e){}}
     try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='ielts-hub-data.json';a.click()}catch(e){}$('#stExpOut').innerHTML=`<p class="muted" style="margin-top:10px">Bila unduhan tidak berjalan, salin teks berikut:</p><textarea rows="4" readonly>${esc(data)}</textarea>`};
   $('#stImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.hist)S.set('hist',d.hist);if(d.review)S.set('review',d.review);if(d.gen)S.set('gen',d.gen);toast('Data diimpor.');route()}catch(err){toast('File tidak valid.')}};
-  $('#stClr').onclick=async()=>{if(await ask('Hapus semua riwayat, analisis, dan soal AI di perangkat ini? Tindakan ini tidak dapat dibatalkan.','Hapus')){['hist','review','gen','inprog'].forEach(k=>S.del(k));toast('Data dihapus.');route()}}}
+  $('#stClr').onclick=async()=>{if(await ask('Hapus semua riwayat, analisis, dan soal AI di perangkat ini? Tindakan ini tidak dapat dibatalkan.','Hapus')){['hist','review','gen','inprog','live','qlog'].forEach(k=>S.del(k));toast('Data dihapus.');route()}}}
 
 /* ---------- boot ---------- */
 {const n=S.get('nav',null);const h=location.hash;
