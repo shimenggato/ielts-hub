@@ -509,11 +509,14 @@ function vPractice(el){
   el.innerHTML=`<section class="band"><div class="wrap"><h1>Latihan per section</h1>
   <div class="seg" role="group" aria-label="Section">${['reading','listening','writing','speaking'].map(s=>`<button aria-pressed="${PTAB===s}" data-t="${s}">${SECN[s]}</button>`).join('')}</div><div id="pbody"></div></div></section>`;
   $$('.seg button',el).forEach(b=>b.onclick=()=>{PTAB=b.dataset.t;route()});renderP()}
+const wLast=t=>{const v=lastS()['w:'+t.id];return v?` · <span style="color:var(--${needRetry(v)?'bad':'good'})">terakhir band ${fmtB(v.b)}</span>`:''};
+const wBtn=(k,t,i)=>{const v=lastS()['w:'+t.id],r=needRetry(v);return`<button data-${k}="${i}" ${r?'class="pri"':''}>${r?'Ulangi tes':v?'Tulis lagi':'Tulis'}</button>`};
 function renderP(){const b=$('#pbody');const A=analyze();
   if(PTAB==='reading'||PTAB==='listening'){const kind=PTAB;const list=kind==='reading'?allReading():allListening();const tags=[...new Set(list.flatMap(u=>u.groups.map(g=>g.tag)))];
     const weakTags=A.weak.filter(w=>w.sec===kind).map(w=>w.tag);
     b.innerHTML=`<div class="grid2"><div><h2>Set soal</h2><p class="muted">${kind==='reading'?'20 menit per teks (saran). Waktu habis tidak memaksa selesai di mode latihan.':'Audio dapat diputar ulang, kecepatan dapat diatur, transkrip muncul setelah selesai.'}</p>
-      <div class="list">${list.map((u,i)=>`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc(u.src)} ·${countQ([u])} soal · ${esc(tagsOf([u]).join(', '))}</div></div><button data-u="${i}">Mulai</button></div>`).join('')}</div></div>
+      ${(()=>{const L=lastS();const rr=list.map((u,i)=>[u,i,L[ukey(u)]]).filter(x=>needRetry(x[2]));return rr.length?`<div class="mat" style="margin-bottom:14px;border-color:var(--bad)"><h4 style="margin:0 0 8px">Perlu diulang (band di bawah ${RETRY_B})</h4><div class="row">${rr.map(([u,i,v])=>`<button data-u="${i}" style="border-color:var(--bad)">Exercise ${i+1} · ${fmtB(v.b)}</button>`).join('')}</div></div>`:''})()}
+      <div class="list">${(()=>{const L=lastS();return list.map((u,i)=>{const v=L[ukey(u)];const r=needRetry(v);return`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc(u.src)} ·${countQ([u])} soal · ${esc(tagsOf([u]).join(', '))}${v?` · <span style="color:var(--${r?'bad':'good'})">terakhir band ${fmtB(v.b)} (${v.raw}/${v.total})</span>`:''}</div></div><button data-u="${i}" ${r?'class="pri"':''}>${r?'Ulangi tes':v?'Kerjakan lagi':'Mulai'}</button></div>`}).join('')})()}</div></div>
       <div><h2>Drill tipe soal</h2><p class="muted">Kumpulkan semua soal dengan tipe yang sama dari seluruh bank.${weakTags.length?' Tipe bertanda merah = di bawah target.':''}</p>
       <div class="row">${tags.map(t=>`<button data-tag="${esc(t)}" ${weakTags.slice(0,3).includes(t)?'style="border-color:var(--bad)"':''}>${esc(t)}</button>`).join('')}</div>
       <div class="card" style="margin-top:20px"><h3>Buat soal baru dengan AI</h3><p class="muted">Satu ${kind==='reading'?'teks + 13 soal':'part + 10 soal'}, tingkat di atas Cambridge.</p>
@@ -526,14 +529,17 @@ function renderP(){const b=$('#pbody');const A=analyze();
     $$('[data-tag]',b).forEach(x=>x.onclick=()=>startDrill(kind,x.dataset.tag));
     $('#gGo').onclick=()=>genUnit(kind,{diff:$('#gD').value,focus:$('#gF').value,topic:$('#gT').value,part:$('#gP')?+$('#gP').value:3},$('#gOut2'));
   }else if(PTAB==='writing'){
-    b.innerHTML=`<div class="grid2"><div><h2>Task 1 <span class="muted">· 20 menit · ≥150 kata</span></h2><div class="list">${BANK.writing.t1.map((t,i)=>`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc({line:'Grafik garis',bar:'Diagram batang',table:'Tabel',pie:'Diagram lingkaran'}[t.chart.kind])}</div></div><button data-t1="${i}">Tulis</button></div>`).join('')}</div></div>
-      <div><h2>Task 2 <span class="muted">· 40 menit · ≥250 kata</span></h2><div class="list">${BANK.writing.t2.map((t,i)=>`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc(t.type)}</div></div><button data-t2="${i}">Tulis</button></div>`).join('')}
+    b.innerHTML=`<div class="grid2"><div><h2>Task 1 <span class="muted">· 20 menit · ≥150 kata</span></h2><div class="list">${BANK.writing.t1.map((t,i)=>`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc({line:'Grafik garis',bar:'Diagram batang',table:'Tabel',pie:'Diagram lingkaran'}[t.chart.kind])}${wLast(t)}</div></div>${wBtn('t1',t,i)}</div>`).join('')}</div></div>
+      <div><h2>Task 2 <span class="muted">· 40 menit · ≥250 kata</span></h2><div class="list">${BANK.writing.t2.map((t,i)=>`<div class="item"><div style="flex:1 1 220px"><h4>Exercise ${i+1}</h4><div class="meta">${esc(t.type)}${wLast(t)}</div></div>${wBtn('t2',t,i)}</div>`).join('')}
       <div class="item"><div style="flex:1 1 220px"><h4>Soal Task 2 baru (AI)</h4><div class="meta">Topik abstrak, tingkat band 8–9</div></div><button id="t2gen">Buat</button></div></div></div></div>`;
     $$('[data-t1]',b).forEach(x=>x.onclick=()=>startWriting({mode:'practice',title:'Latihan Task 1',t1:BANK.writing.t1[+x.dataset.t1],limit:1200}));
     $$('[data-t2]',b).forEach(x=>x.onclick=()=>startWriting({mode:'practice',title:'Latihan Task 2',t2:BANK.writing.t2[+x.dataset.t2],limit:2400}));
     $('#t2gen').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;btn.textContent='Membuat…';try{const p=await ai(`Write one original, challenging IELTS Academic Writing Task 2 question on an abstract contemporary topic (band 8-9 level). Vary the question type. Return JSON {"type":"question type","prompt":"statement\\n\\nquestion"}`,{json:true,tier:'quick'});if(!p.prompt)throw{message:'Format tidak valid'};startWriting({mode:'practice',title:'Latihan Task 2 (AI)',t2:{id:'gen-'+uid(),type:p.type||'',prompt:p.prompt},limit:2400})}catch(err){toast(aiErr(err))}btn.disabled=false;btn.textContent='Buat'};
   }else{b.innerHTML=`<p>Speaking memiliki menu sendiri dengan examiner AI.</p><a class="btn pri" href="#speaking">Buka Speaking AI</a>`}}
 /* catatan per set soal & per butir grammar: dipakai agar drill area lemah memilih soal yang belum dikuasai */
+/* skor terakhir per exercise; di bawah band 7 (grammar: akurasi < 75%) ditawarkan "Ulangi tes" */
+const RETRY_B=7,RETRY_ACC=75;const lastS=()=>S.get('last',{});function setLast(k,v){const L=lastS();L[k]=Object.assign({ts:Date.now()},v);S.set('last',L)}
+const needRetry=v=>v&&v.b!=null&&v.b<RETRY_B;
 const ukey=u=>u.id||(u.genAt?'ai'+u.genAt:(u.src||'')+'|'+u.title);
 function qlog(){const q=S.get('qlog',null);if(q&&q.v===1)return q;const L={v:1,u:{},g:{}};
   // isi awal dari riwayat lama (Exercise N dan mock); drill lama tidak dapat dipetakan ke set tertentu
@@ -583,7 +589,7 @@ const saveProg=()=>{let s=null;
   if(!s)return;S.set('live',s);if(s.mode==='mock')S.set('inprog',s)};
 addEventListener('pagehide',saveProg);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProg()});
 function resumeExam(ip){if(ip.kind==='writing')startWriting(ip);else startObjective(ip)}
-function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});openExam(EX.title);
+function startObjective(cfg){EX=Object.assign({ans:{},flags:{},elapsed:0,cur:0,plays:0},cfg,{done:false});EX.base={kind:cfg.kind,mode:cfg.mode,title:cfg.title,units:cfg.units,limit:cfg.kind==='listening'?null:cfg.limit,setId:cfg.setId,drill:cfg.drill,gids:cfg.gids,gcount:cfg.gcount};openExam(EX.title);
   EX.nums=EX.units.flatMap(u=>u.groups.flatMap(g=>g.items.flatMap(itemNums))).sort((a,b)=>a-b);
   if(EX.kind==='listening'){EX.phase='ready';EX.ls=null;EX.limit=EX.mode==='mock'?EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:30),0)+120:EX.units.reduce((a,u)=>a+estPart(u)+(u.audio?0:15)+60,0);EX.limit0=EX.limit;
     if(cfg.resumed&&cfg.started&&cfg.elapsed>0){EX.ls=Date.now()-cfg.elapsed*1000;if(cfg.limit)EX.limit=cfg.limit;EX.anyHeard=true}}
@@ -650,6 +656,8 @@ function submitObjective(auto){Speech.stop();EX.done=true;EX.phase='done';S.del(
   const rs=grade(EX.units,EX.ans);EX.res=Object.fromEntries(rs.map(r=>[r.n,r]));const raw=rs.filter(r=>r.ok).length,total=rs.length;
   const isG=EX.kind==='grammar';const est=total!==40;const band=isG?null:rawToBand(raw,total,EX.kind);const types={};rs.forEach(r=>{types[r.tag]=types[r.tag]||[0,0];types[r.tag][1]++;if(r.ok)types[r.tag][0]++});
   try{logResult(EX.units,EX.res)}catch(err){}
+  const retry=EX.mode!=='mock'&&(isG?Math.round(raw/total*100)<RETRY_ACC:band<RETRY_B);
+  if(EX.mode!=='mock'&&!isG&&EX.units.length===1&&!EX.drill)setLast(ukey(EX.units[0]),{b:band,raw,total});
   addHist({section:EX.kind,mode:EX.mode,title:EX.title,raw,total,band:isG?undefined:band,est,types,over:EX.limit&&EX.elapsed>EX.limit?EX.elapsed-EX.limit:0,plays:EX.plays||0});
   const nx=EX.mode==='mock'?nextFull(EX.kind):false;
   const accP=Math.round(raw/total*100);const lvl=accP>=90?'kontrol setara band 8–9':accP>=75?'setara band 7–7,5':accP>=60?'setara band 6–6,5':'di bawah band 6';
@@ -657,7 +665,8 @@ function submitObjective(auto){Speech.stop();EX.done=true;EX.phase='done';S.del(
   ${est&&!isG?'<p class="muted">Band dari set kurang dari 40 soal diskalakan ke 40 dan hanya perkiraan.</p>':''}
   <div class="bars">${Object.entries(types).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]).map(([t,[c,n]])=>`<div class="r"><span>${esc(t)}</span><span class="tr"><i class="${c/n<(isG?.8:needAcc(settings.target))?'low':''}" style="width:${c/n*100}%"></i></span><span class="num">${c}/${n}</span></div>`).join('')}</div>
   ${diagHTML(types,EX.kind)}
-  <div class="row" style="margin-top:14px">${nx?`<button class="pri" data-act="next" data-nx="${nx}">Lanjut ke ${SECN[nx]}</button>`:''}<button data-act="home">Lihat analisis</button>${isG&&EX.gids?'<button data-act="regram">Ulangi dengan soal acak</button>':''}</div><p class="muted" style="margin-top:12px">Tinjau tiap soal di bawah: hijau benar, merah salah, beserta penjelasan.</p></div>`;
+  ${retry?`<div class="err" style="margin-top:14px">Skor ${isG?'akurasi di bawah '+RETRY_ACC+'%':'di bawah band '+RETRY_B}. Ulangi set yang sama dengan lembar jawaban kosong setelah meninjau pembahasan di bawah.</div>`:''}
+  <div class="row" style="margin-top:14px">${retry?'<button class="pri" data-act="retry">Ulangi tes</button>':''}${nx?`<button class="pri" data-act="next" data-nx="${nx}">Lanjut ke ${SECN[nx]}</button>`:''}<button data-act="home">Lihat analisis</button>${isG&&EX.gids?'<button data-act="regram">Ulangi dengan soal acak</button>':''}</div><p class="muted" style="margin-top:12px">Tinjau tiap soal di bawah: hijau benar, merah salah, beserta penjelasan.</p></div>`;
   clearInterval(TICK);$('#exSubmit').hidden=true;$('#exClock').textContent=`${raw}/${total}`;EX.cur=0;renderObjective();$('#exBody').scrollTop=0;
 }
 function transcriptHTML(u){return`<details class="mat qwrap" style="margin:0 auto 30px"><summary>Transkrip ${esc(u.title)}</summary><div>${u.script.map(([r,t])=>`<p><b>${esc((u.names&&u.names[r])||r)}:</b> ${esc(t)}</p>`).join('')}</div></details>`}
@@ -754,10 +763,11 @@ async function submitWriting(auto){WX.done=true;clearInterval(TICK);S.del('live'
   const gramAll={};for(const k of tasks)for(const[x,v]of Object.entries(results[k].gram||{}))gramAll[x]=(gramAll[x]||0)+v;
   const crit={};for(const k of tasks)Object.assign(crit,Object.fromEntries(Object.entries(results[k].crit||{}).map(([x,v])=>[x,crit[x]!=null?(crit[x]+v)/2:v])));
   addHist({section:'writing',mode:WX.mode,title:WX.title,band,gram:Object.keys(gramAll).length?gramAll:undefined,crit:Object.keys(crit).length?crit:undefined,est:tasks.some(k=>results[k].est)||tasks.length<2});
-  const nx=WX.mode==='mock'?nextFull('writing'):false;
+  const nx=WX.mode==='mock'?nextFull('writing'):false;const wretry=WX.mode!=='mock'&&band!=null&&band<RETRY_B;
+  if(WX.mode!=='mock'){if(b1!=null&&WX.t1&&WX.t1.id)setLast('w:'+WX.t1.id,{b:b1});if(b2!=null&&WX.t2&&WX.t2.id)setLast('w:'+WX.t2.id,{b:b2})}
   out.insertAdjacentHTML('afterbegin',`<div class="crit"><div><span>Band Writing${tasks.length<2?' (satu task)':''}</span><b>${fmtB(band)}</b></div>${b1!=null?`<div><span>Task 1</span><b>${fmtB(b1)}</b></div>`:''}${b2!=null?`<div><span>Task 2 (bobot ×2)</span><b>${fmtB(b2)}</b></div>`:''}</div><p class="muted">Pembulatan ke bawah (konservatif). Skor AI adalah perkiraan; variasi ±0,5 band antar-penilaian wajar.</p>`);
-  out.insertAdjacentHTML('beforeend',`<div class="row"><button id="wHome">Lihat analisis</button><button id="wSpk" class="pri" ${WX.mode==='mock'?'':'hidden'}>Lanjut ke Speaking</button></div>`);
-  $('#wHome').onclick=()=>{closeExam();location.hash='#home'};$('#wSpk').onclick=()=>{const m=FULL?FULL.m:allMocks()[0];FULL=null;startMockSection(m,'speaking')}}
+  out.insertAdjacentHTML('beforeend',`${wretry?`<div class="err">Band di bawah ${RETRY_B}. Pelajari umpan balik di atas, lalu tulis ulang soal yang sama.</div>`:''}<div class="row">${wretry?'<button id="wRetry" class="pri">Ulangi tes</button>':''}<button id="wHome">Lihat analisis</button><button id="wSpk" class="pri" ${WX.mode==='mock'?'':'hidden'}>Lanjut ke Speaking</button></div>`);
+  $('#wHome').onclick=()=>{closeExam();location.hash='#home'};const wr=$('#wRetry');wr&&(wr.onclick=()=>{startWriting({mode:WX.mode,title:WX.title,t1:WX.t1,t2:WX.t2,limit:WX.limit});toast('Tes diulang dengan lembar kosong.')});$('#wSpk').onclick=()=>{const m=FULL?FULL.m:allMocks()[0];FULL=null;startMockSection(m,'speaking')}}
 
 /* ---------- speaking ---------- */
 let SP=null;
@@ -779,7 +789,7 @@ function vSpeaking(el){const A=analyze();const sc=A.crit.speaking||{};
   $('#sRand').onclick=()=>{$('#sCard').value=Math.floor(Math.random()*BANK.speaking.part2.length)};
   $('#sFull').onclick=()=>{const p=BANK.speaking.part1;const a=Math.floor(Math.random()*p.length);let b2=(a+1+Math.floor(Math.random()*(p.length-1)))%p.length;startSpeaking({mode:'mock',coach:false,parts:[1,2,3],p1:[p[a],p[b2]],card:BANK.speaking.part2[+$('#sCard').value],title:'Speaking · tes lengkap'})};
   $('#sCoach').onclick=()=>{const part=+$('#sPart').value;startSpeaking({mode:'practice',coach:true,parts:[part],p1:[BANK.speaking.part1[+$('#sTopic').value]],card:BANK.speaking.part2[+$('#sCard2').value],title:'Speaking · latihan Part '+part})}}
-function startSpeaking(cfg){S.del('live');SP=Object.assign({turns:[],part:cfg.parts[0],pStart:0,elapsed:0,qi:0,ti:0,p3i:0,followups:0,showText:cfg.mode!=='mock'||settings.showText},cfg,{done:false});EX=null;WX=null;openExam(SP.title);$('#exSubmit').textContent='Akhiri';renderS();clearInterval(TICK);TICK=setInterval(tick,1000);
+function startSpeaking(cfg){S.del('live');const base=Object.assign({},cfg);SP=Object.assign({turns:[],part:cfg.parts[0],pStart:0,elapsed:0,qi:0,ti:0,p3i:0,followups:0,showText:cfg.mode!=='mock'||settings.showText},cfg,{done:false});SP.base=base;EX=null;WX=null;openExam(SP.title);$('#exSubmit').textContent='Akhiri';renderS();clearInterval(TICK);TICK=setInterval(tick,1000);
   $('#exBody').querySelector('#spGo').onclick=()=>{SP.started=true;$('#spGo').remove();spBegin()}}
 function tickS(){if(!SP.started)return;SP.elapsed++;const pe=SP.elapsed-SP.pStart;const c=$('#exClock');
   if(SP.phase==='prep'){SP.prepLeft--;c.textContent='Persiapan '+fmtT(SP.prepLeft);const e=$('#prepLeft');e&&(e.textContent=fmtT(SP.prepLeft));if(SP.prepLeft<=0)spEndPrep();return}
@@ -871,7 +881,8 @@ TRANSCRIPT:\n${tr}\nReturn JSON: {"criteria":{"FC":{"band":6,"why":"..."},"LR":{
      ${ks.map(k=>`<p><b>${esc(CRITN[k])}:</b> ${esc(cr[k].why)}</p>`).join('')}${(r.strengths||[]).map(s=>`<div class="good">${esc(s)}</div>`).join('')}
      <h4 style="margin-top:14px">Kelemahan</h4>${(r.weaknesses||[]).map(w=>`<div class="err"><b>${esc(CRITN[w.criterion]||w.criterion)}</b>: ${esc(w.issue)}${w.evidence?`<br><i>“${esc(w.evidence)}”</i>`:''}<br>Perbaikan: ${esc(w.fix)}</div>`).join('')}
      <h4 style="margin-top:14px">Versi band 9 dari jawaban Anda</h4>${(r.reformulations||[]).map((f,i)=>`<div class="good"><span class="muted">Anda:</span> ${esc(f.original)}<br><b>Band 9:</b> ${esc(f.band9)} <button class="ghost" data-h="${i}">Dengarkan</button></div>`).join('')}
-     ${(r.next||[]).length?`<h4 style="margin-top:14px">Langkah berikutnya</h4><ul>${r.next.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}<div class="row"><button id="sHome">Lihat analisis</button></div>`;
+     ${(r.next||[]).length?`<h4 style="margin-top:14px">Langkah berikutnya</h4><ul>${r.next.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${SP.mode!=='mock'&&band<RETRY_B?`<div class="err" style="margin-top:14px">Band di bawah ${RETRY_B}. Ulangi part dan topik yang sama untuk menerapkan perbaikan di atas.</div>`:''}<div class="row">${SP.mode!=='mock'&&band<RETRY_B?'<button id="sRetry" class="pri">Ulangi tes</button>':''}<button id="sHome">Lihat analisis</button></div>`;
+    const sr=$('#sRetry');sr&&(sr.onclick=()=>startSpeaking(SP.base));
     $$('[data-h]',out).forEach(x=>x.onclick=()=>Speech.say([{role:'N',text:r.reformulations[+x.dataset.h].band9,spec:{acc:'en-GB',g:'f'}}]).catch(()=>{}))}
   catch(e){out.innerHTML=`<p>${esc(aiErr(e))}</p><p class="muted">Tanpa AI, hanya metrik di atas yang tersedia. Transkrip tetap dapat Anda tinjau di bawah.</p><div class="log">${SP.turns.map(t=>`<p class="${t.role==='E'?'e':''}"><b>${t.role==='E'?'Examiner':'Anda'}:</b> ${esc(t.text)}</p>`).join('')}</div><div class="row"><button id="sHome">Kembali</button></div>`}
   $('#sHome').onclick=()=>{closeExam();location.hash='#home'}}
@@ -956,6 +967,7 @@ function diagHTML(types,kind){const isG=kind==='grammar';const thr=isG?.8:needAc
 $('#exBody').addEventListener('click',e=>{const b=e.target.closest('[data-act],[data-gt],[data-gq],[data-vc],[data-drill]');if(!b)return;
   if(b.dataset.act==='home'){closeExam();location.hash='#home';return}
   if(b.dataset.act==='next'){const m=FULL.m;EX=null;startMockSection(m,b.dataset.nx);return}
+  if(b.dataset.act==='retry'){const c=EX.base;startObjective(Object.assign({},c,{units:c.units}));toast('Tes diulang. Jawaban sebelumnya dikosongkan.');return}
   if(b.dataset.act==='regram'){const ids=EX.gids,c=EX.gcount;ids[0]==='vocab'?startVocab(c):startGrammar(ids,{count:c,title:EX.title});return}
   if(b.dataset.gq){startGrammar([b.dataset.gq]);return}
   if(b.dataset.drill){const[k,t]=b.dataset.drill.split('|');startDrill(k,t);return}
@@ -1040,7 +1052,7 @@ function vSettings(el){const inArtifact=!!(window.claude&&window.claude.use);
     if(window.claude&&window.claude.use){try{const dl=await claude.use('downloads');if(dl){await dl.save({filename:'ielts-hub-data.json',data});toast('File ekspor disiapkan.');return}}catch(e){}}
     try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='ielts-hub-data.json';a.click()}catch(e){}$('#stExpOut').innerHTML=`<p class="muted" style="margin-top:10px">Bila unduhan tidak berjalan, salin teks berikut:</p><textarea rows="4" readonly>${esc(data)}</textarea>`};
   $('#stImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.hist)S.set('hist',d.hist);if(d.review)S.set('review',d.review);if(d.gen)S.set('gen',d.gen);toast('Data diimpor.');route()}catch(err){toast('File tidak valid.')}};
-  $('#stClr').onclick=async()=>{if(await ask('Hapus semua riwayat, analisis, dan soal AI di perangkat ini? Tindakan ini tidak dapat dibatalkan.','Hapus')){['hist','review','gen','inprog','live','qlog'].forEach(k=>S.del(k));toast('Data dihapus.');route()}}}
+  $('#stClr').onclick=async()=>{if(await ask('Hapus semua riwayat, analisis, dan soal AI di perangkat ini? Tindakan ini tidak dapat dibatalkan.','Hapus')){['hist','review','gen','inprog','live','qlog','last'].forEach(k=>S.del(k));toast('Data dihapus.');route()}}}
 
 /* ---------- boot ---------- */
 {const n=S.get('nav',null);const h=location.hash;
